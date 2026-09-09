@@ -17,7 +17,13 @@ def run_merge(d_type: str):
             in_path = os.path.join(os.path.abspath(dirpath), file)
             tool = file.split(".")[0]
             out_path = f"{outdir_prefix}/{tool}.{d_type}.merged.bed"
-            cmd = f"bedtools merge -i {in_path} -c 4,5,6 -o distinct -s > {out_path}"
+    #        cmd = f"bedtools merge -i {in_path} -c 4,5,6 -o distinct -s > {out_path}"
+
+            cmd = (
+                f"bedtools merge -i {in_path} -c 6 -o distinct -s "
+                f"| awk 'BEGIN{{OFS=\"\\t\"}} {{print $1,$2,$3,\".\",\".\",$4}}' "
+                f"> {out_path}"
+            )
             # print(cmd)
             subprocess.run(cmd, shell=True, check=True)
 
@@ -49,7 +55,12 @@ def run_merge_all(d_type: str):
     os.makedirs(outdir_prefix, exist_ok=True)
     in_path = os.path.join(MAIN_DATA_DIR, "concatenated_all/", d_type, f"{d_type}_concat_all.bed")
     out_path = f"{outdir_prefix}/{d_type}_merged_all.bed"
-    cmd = f"bedtools merge -i {in_path} -c 4,5,6 -o distinct -s > {out_path}"
+    # cmd = f"bedtools merge -i {in_path} -c 4,5,6 -o distinct -s > {out_path}"
+    cmd = (
+        f"bedtools merge -i {in_path} -c 6 -o distinct -s "
+        f"| awk 'BEGIN{{OFS=\"\\t\"}} {{print $1,$2,$3,\".\",\".\",$4}}' "
+        f"> {out_path}"
+    )
     subprocess.run(cmd, shell=True, check=True)
 
 
@@ -60,7 +71,7 @@ def run_intersect(tools):
         polya_path = os.path.join(MAIN_DATA_DIR, f"merge_concatenated_beds/polya/{tool}.polya.merged.bed")
         total_path = os.path.join(MAIN_DATA_DIR, f"merge_concatenated_beds/total/{tool}.total.merged.bed")
 
-        cmd = f"bedtools intersect -a {polya_path} -b {total_path} > {out_path}"
+        cmd = f"bedtools intersect -a {polya_path} -b {total_path} -s | sort -k1,1 -k2,2n > {out_path}"
         subprocess.run(cmd, shell=True, check=True)
 
 
