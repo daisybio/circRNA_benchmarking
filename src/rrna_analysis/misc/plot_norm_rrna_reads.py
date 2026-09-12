@@ -4,11 +4,29 @@ import pandas as pd
 import os
 import sys
 
+from matplotlib.lines import Line2D
+
 MAIN_DATA_DIR = sys.argv[1]
 RRNA_DIR = sys.argv[2]
 
 READS_AMOUNT = dict()
 RRNA_READS_AMOUNT = dict()
+
+
+palette = {
+    # "total": cb_palette[0],   # 1st color from seaborn's colorblind palette
+    # "polya": cb_palette[1],       
+    "total": "#CFD5E8",   # 1st color from seaborn's colorblind palette
+    "polya": "#D9E8E5",       
+
+}
+edge_colorpalette= {
+    # "total": cb_palette[0],   # 1st color from seaborn's colorblind palette
+    # "polya": cb_palette[1],       # keep your green
+    "total": "#324068",   # 1st color from seaborn's colorblind palette
+    "polya": "#465553",       # keep your green
+
+}
 
 
 dataset_name = MAIN_DATA_DIR.split("/")[-1]
@@ -72,10 +90,6 @@ sns.set_context(
 )
 plt.rcParams["figure.figsize"] = (8, 4.5)
 cb_palette = sns.color_palette("colorblind")
-palette = {
-    "total": cb_palette[0],
-    "polya": cb_palette[1],
-}
 
 fig, ax = plt.subplots()
 sns.barplot(
@@ -86,16 +100,72 @@ sns.barplot(
     hue_order=["total", "polya"],
     palette=palette,
     ax=ax,
-    edgecolor="black"
+    edgecolor="black",
+    legend=False
+
 )
 ax.set_ylabel("% rRNA Reads")
 ax.set_xlabel("Sample")
-handles, labels = ax.get_legend_handles_labels()
-label_map = {"total": "Total", "polya": "Poly(A)"}
-ax.legend(handles, [label_map.get(l, l) for l in labels])
+
+for hue, container in zip(["total", "polya"], ax.containers):
+    for bar in container:
+        bar.set_edgecolor(edge_colorpalette[hue])
+        bar.set_linewidth(2)
+
+
 ax.yaxis.grid(True, linestyle="--", linewidth=1, color="lightgray")
 sns.despine()
-ax.set_title(f"rRNA Contamination per Sample in {dataset_name}")
+ax.set_title(f"Sample-wise rRNA Contamination in {dataset_name}")
 plt.tight_layout()
 plt.savefig(os.path.join(RRNA_DIR, "rrna_percentage.png"), dpi=300, bbox_inches="tight")
-plt.show()
+plt.close()
+
+legend_handles = [
+    Line2D(
+        [0], [0],
+        marker="s",
+        color="none",
+        markerfacecolor=palette["total"],
+        markeredgecolor=edge_colorpalette["total"],
+        markeredgewidth=2,
+        markersize=10,
+        label="Total"
+    ),
+    Line2D(
+        [0], [0],
+        marker="s",
+        color="none",
+        markerfacecolor=palette["polya"],
+        markeredgecolor=edge_colorpalette["polya"],
+        markeredgewidth=2,
+        markersize=10,
+        label="Poly(A)"
+    )
+]
+
+legend_fig = plt.figure(figsize=(5, 1.5))
+
+legend_fig.legend(
+    handles=legend_handles,
+    loc="center",
+    ncol=3,
+    frameon=True,
+    facecolor="white",
+    edgecolor="black",
+    title="Legend",
+    title_fontsize=12,
+    fontsize=10,
+    framealpha=1
+)
+
+output_file = os.path.join(RRNA_DIR, "rrna_percentage.png")
+legend_output = output_file.replace(".png", "_legend.png")
+
+legend_fig.savefig(
+    legend_output,
+    dpi=300,
+    bbox_inches="tight",
+    facecolor="white"
+)
+
+plt.close(legend_fig)

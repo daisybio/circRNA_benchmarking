@@ -42,6 +42,22 @@ sns.set_context(
 plt.rcParams["figure.figsize"] = (8, 4.5)  # width x height in inches
 
 
+palette = {
+    # "total": cb_palette[0],   # 1st color from seaborn's colorblind palette
+    # "polya": cb_palette[1],       
+    "total": "#CFD5E8",   # 1st color from seaborn's colorblind palette
+    "polya": "#D9E8E5",       
+
+}
+edge_colorpalette= {
+    # "total": cb_palette[0],   # 1st color from seaborn's colorblind palette
+    # "polya": cb_palette[1],       # keep your green
+    "total": "#324068",   # 1st color from seaborn's colorblind palette
+    "polya": "#465553",       # keep your green
+
+}
+
+
 def plot_corr(total_json_path, polya_json_path):
     with open(total_json_path, "r") as f:
         total_data = json.load(f)
@@ -73,10 +89,6 @@ def bar_plot(data, data_origin):
 
 def dumbell_plot(total, polya, output_file):
     dataset_name = MAIN_DATA_DIR.split("/")[-1]
-    cb_palette = sns.color_palette("colorblind")
-    palette = {"total": cb_palette[0], "polya": cb_palette[1]}
-
-
     df = pd.DataFrame(
         {
             "Tool": list(total.keys()),
@@ -109,7 +121,7 @@ def dumbell_plot(total, polya, output_file):
         ax.plot(
             [row["total_r"], row["polya_r"]],
             [row["Tool"], row["Tool"]],
-            color="gray",
+            color="black",
             linestyle="-",
             linewidth=3,
             zorder=1,
@@ -117,12 +129,12 @@ def dumbell_plot(total, polya, output_file):
 
     # Scatter points
     total_scatter = ax.scatter(
-        df["total_r"], df["Tool"], label="total", s=50,
-        edgecolor="black", linewidths=2, facecolor=palette["total"], zorder=2
+        df["total_r"], df["Tool"], label="total", s=100,
+        edgecolor=edge_colorpalette["total"], linewidths=2, facecolor=palette["total"], zorder=2, marker ="s"
     )
     polya_scatter = ax.scatter(
-        df["polya_r"], df["Tool"], label="polya", s=50,
-        edgecolor="black", linewidths=2, facecolor=palette["polya"], zorder=2
+        df["polya_r"], df["Tool"], label="polya", s=100,
+        edgecolor=edge_colorpalette["polya"], linewidths=2, facecolor=palette["polya"], zorder=2, marker="s"
     )
 
         # Map tool names to their numeric y positions
@@ -134,15 +146,15 @@ def dumbell_plot(total, polya, output_file):
     for i, row in df.iterrows():
         y_pos = tool_to_y[row["Tool"]]
         if row["total_r"] < row["polya_r"]:
-            ax.text(row["total_r"], y_pos + 0.16, p_to_stars(row["total_p"]),
-                    va="center", ha="right", fontsize=7, fontweight="bold")
-            ax.text(row["polya_r"], y_pos + 0.16, p_to_stars(row["polya_p"]),
-                    va="center", ha="left", fontsize=7, fontweight="bold")
+            ax.text(row["total_r"], y_pos + 0.25, p_to_stars(row["total_p"]),
+                    va="center", ha="right", fontsize=8, fontweight="bold")
+            ax.text(row["polya_r"], y_pos + 0.25, p_to_stars(row["polya_p"]),
+                    va="center", ha="left", fontsize=8, fontweight="bold")
         else:
-            ax.text(row["total_r"], y_pos + 0.16, p_to_stars(row["total_p"]),
-                    va="center", ha="left", fontsize=7, fontweight="bold")
-            ax.text(row["polya_r"], y_pos + 0.16, p_to_stars(row["polya_p"]),
-                    va="center", ha="right", fontsize=7, fontweight="bold")
+            ax.text(row["total_r"], y_pos + 0.25, p_to_stars(row["total_p"]),
+                    va="center", ha="left", fontsize=8, fontweight="bold")
+            ax.text(row["polya_r"], y_pos + 0.25, p_to_stars(row["polya_p"]),
+                    va="center", ha="right", fontsize=8, fontweight="bold")
             
 
     legend_handles = [
@@ -165,26 +177,44 @@ def dumbell_plot(total, polya, output_file):
     plt.tight_layout()
     plt.savefig(output_file, dpi=300)
 
-    fig, ax = plt.subplots(figsize=(6, 2))
+    legend_fig = plt.figure(figsize=(5, 1.5))
 
-    cb_palette = sns.color_palette("colorblind")
-    total_color = cb_palette[0]
-    polya_color = cb_palette[1]
+    
+    total_color = palette["total"]
+    polya_color = palette["polya"]
 
     legend_handles = [
-        Line2D([0], [0], marker='o', color='w', label='total',
-               markerfacecolor=total_color, markeredgecolor='black', markersize=15),
-        Line2D([0], [0], marker='o', color='w', label='polya',
-               markerfacecolor=polya_color, markeredgecolor='black', markersize=15),
+        Line2D([0], [0], marker='s', color='w', label='Total',
+               markerfacecolor=total_color, markeredgecolor=edge_colorpalette["total"], markersize=15, markeredgewidth=2),
+        Line2D([0], [0], marker='s', color='w', label='Poly(A)',
+               markerfacecolor=polya_color, markeredgecolor=edge_colorpalette["polya"], markersize=15, markeredgewidth=2),
         Line2D([0], [0], color='none', marker='*', markerfacecolor='black',
                markersize=15, label='Significance: * p<0.05 / ** p<0.01 / *** p<0.001')
     ]
 
-    ax.legend(handles=legend_handles, loc='center', frameon=False, ncol=1)
-    ax.axis('off')
-    plt.tight_layout()
-    plt.savefig(os.path.join(MAIN_DATA_DIR, "dumbell_legend.png"), dpi=300, bbox_inches='tight')
-    plt.close()
+    legend_fig = plt.figure(figsize=(5, 1.5))
+
+    legend_fig.legend(
+        handles=legend_handles,
+        loc="center",
+        ncol=3,
+        frameon=True,
+        facecolor="white",
+        edgecolor="black",
+        title="Legend",
+        title_fontsize=12,
+        fontsize=10,
+        framealpha=1
+    )
+
+    legend_fig.savefig(
+        os.path.join(MAIN_DATA_DIR, "dumbell_legend.png"),
+        dpi=300,
+        bbox_inches="tight",
+        facecolor="white"
+    )
+
+    plt.close(legend_fig)
 
 if __name__ == "__main__":
     total_json_path = os.path.join(MAIN_DATA_DIR, "total.rna_rrna_corr.json")

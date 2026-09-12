@@ -9,6 +9,21 @@ MAIN_DATA_DIR = sys.argv[1]
 dataset_name = MAIN_DATA_DIR.split("/")[-1]
 
 
+palette = {
+    # "total": cb_palette[0],   # 1st color from seaborn's colorblind palette
+    # "polya": cb_palette[1],       
+    "Total": "#CFD5E8",   # 1st color from seaborn's colorblind palette
+    "Poly(A)": "#D9E8E5",       
+
+}
+edge_colorpalette= {
+    # "total": cb_palette[0],   # 1st color from seaborn's colorblind palette
+    # "polya": cb_palette[1],       # keep your green
+    "Total": "#324068",   # 1st color from seaborn's colorblind palette
+    "Poly(A)": "#465553",       # keep your green
+
+}
+
 sns.set_theme(style="ticks", context="paper", palette="colorblind")
 
 sns.set_context(
@@ -67,8 +82,6 @@ df['Type'] = df['Type'].replace(name_map_1)
 tool_order = sorted(df["Tool"].unique())
 plt.figure(figsize=(6, 4))
     
-palette = {"Total": "#0073B3", "Poly(A)": "#DE8E04"}  
-
 ax = sns.boxplot(
     data=df,
     x="Tool", y="Count", hue="Type",
@@ -79,25 +92,32 @@ ax = sns.boxplot(
     boxprops={'edgecolor': 'black'},       # ⬅ add black edge
     medianprops={'color': 'black'},        # optional: make median line black
     capprops={'color': 'black'},           # optional: black whisker caps
-    whiskerprops={'color': 'black', 'linewidth': 1} 
+    whiskerprops={'color': 'black', 'linewidth': 1} ,
+    legend=False,
 )
+for hue, container in zip(["Total", "Poly(A)"], ax.containers):
+    for box in container.boxes:
+        box.set_edgecolor(edge_colorpalette[hue])
+        box.set_linewidth(2)
+
 ax.yaxis.grid(True, linestyle='--', color='gray', alpha=0.7)
 sns.stripplot(
     data=df,
     x="Tool", y="Count", hue="Type",
     order=tool_order,            # enforce alphabetical order
     hue_order=["Total", "Poly(A)"],
-    dodge=True, jitter=True, alpha=0.9, size=4, color="black"
+    dodge=True, jitter=True, alpha=0.9, size=4, color="black",
+    legend=False,
 )
 
+
 ax.set_title(f"BSJ Evidence per Tool in {dataset_name}", fontsize=16)
-ax.set_ylabel("Total BSJ Evidence")
+ax.set_ylabel("BSJ Evidence Reads per Sample")
 ax.set_xlabel("Tool")
+
 # ax.set_yscale("log")
 #plt.xticks(rotation=45)
 # Fix double legend (boxplot + stripplot)
-handles, labels = ax.get_legend_handles_labels()
-plt.legend(handles[:2], labels[:2], title="Type")
 
 sns.despine()
 plt.tight_layout()
