@@ -968,6 +968,54 @@ def plot_dataset_intersection(base_dir, output_file, dataset):
 
     plt.close(legend_fig)
 
+    legend_handles = [
+        Line2D(
+            [0], [0],
+            marker="s",
+            color="none",
+            markerfacecolor=palette["total"],
+            markeredgecolor=edge_colorpalette["total"],
+            markeredgewidth=2,
+            markersize=10,
+            label="Total"
+        ),
+        Line2D(
+            [0], [0],
+            marker="s",
+            color="none",
+            markerfacecolor=palette["polya"],
+            markeredgecolor=edge_colorpalette["polya"],
+            markeredgewidth=2,
+            markersize=10,
+            label="Poly(A)"
+        )
+    ]
+    legend_fig = plt.figure(figsize=(5, 1.5))
+
+    legend_fig.legend(
+        handles=legend_handles,
+        loc="center",
+        ncol=3,
+        frameon=True,
+        facecolor="white",
+        edgecolor="black",
+        title="Legend",
+        title_fontsize=12,
+        fontsize=10,
+        framealpha=1
+    )
+
+    legend_output = Path(PLOT_OUT) / "default_legend.png"
+
+    legend_fig.savefig(
+        legend_output,
+        dpi=300,
+        bbox_inches="tight",
+        facecolor="white"
+    )
+
+    plt.close(legend_fig)
+
 def build_bsj_union(base_dir, condition="polya"):
     base_dir = Path(base_dir) / condition
 
@@ -1133,7 +1181,8 @@ def plot_upset(base_dir, condition, dataset, output_file, check_strand=True):
 
     
 def count_tools(df, check_strand=True):
-    df = df.sort_values(["chrom", "strand", "start", "end"]).copy()
+    df = df.sort_values(["chrom", "start", "end"]).copy()
+        
 
     cluster_id = 0
     clusters = [0]
@@ -1147,13 +1196,6 @@ def count_tools(df, check_strand=True):
             and abs(curr["start"] - prev["start"]) <= TOL
             and abs(curr["end"] - prev["end"]) <= TOL
         )
-        if check_strand: 
-            same_cluster = (
-                curr["chrom"] == prev["chrom"]
-                and curr["strand"] == prev["strand"]
-                and abs(curr["start"] - prev["start"]) <= TOL
-                and abs(curr["end"] - prev["end"]) <= TOL
-            )
 
         if not same_cluster:
             cluster_id += 1
@@ -1161,6 +1203,25 @@ def count_tools(df, check_strand=True):
         clusters.append(cluster_id)
 
     df["cluster"] = clusters
+
+
+     # determine the dominant strand within each cluster
+    if check_strand:
+        def select_dominant_strand(group):
+            tool_strand = group[["tool", "strand"]].drop_duplicates()
+
+            counts = tool_strand.groupby("strand")["tool"].nunique()
+
+            dominant_strand = counts.idxmax()
+
+            return group[group["strand"] == dominant_strand]
+
+        df = (
+            df.groupby("cluster", group_keys=False)
+              .apply(select_dominant_strand)
+              .reset_index(drop=True)
+        )
+
 
     grouped = (
         df.groupby("cluster")
@@ -1173,18 +1234,16 @@ def count_tools(df, check_strand=True):
         )
         .reset_index(drop=True)
     )
-    # grouped = (
-    #     df.groupby(["chrom", "start", "end", "strand"])["tool"]
-    #     .nunique()
-    #     .reset_index(name="tool_count")
-    # )
 
     grouped["tool_count"] = grouped["tools"].apply(len)
+
+
+    # print(grouped[grouped["tool_count"] >= 5])
 
     return grouped["tool_count"].value_counts().sort_index()
 
 
-def plot_tool_counts_mirrored(base_dir, dataset, output_file):
+def plot_tool_counts_mirrored(base_dir, dataset, output_file, check_starnd=False):
     """
     Create a mirrored horizontal bar plot:
     left = total, right = polya
@@ -1195,8 +1254,8 @@ def plot_tool_counts_mirrored(base_dir, dataset, output_file):
     df_polya = build_bsj_union(base_dir, condition="polya")
 
 
-    counts_total = count_tools(df_total, check_strand=False)
-    counts_polya = count_tools(df_polya, check_strand=False)
+    counts_total = count_tools(df_total, check_strand=check_starnd)
+    counts_polya = count_tools(df_polya, check_strand=check_starnd)
 
 
     # Align indices so both have 1–6
@@ -1231,7 +1290,9 @@ def plot_tool_counts_mirrored(base_dir, dataset, output_file):
     # Titles and labels
     dataset = "GSE138734" if dataset == "NIH" else dataset
     plt.subplots_adjust(top=0.85)  # move title higher up
-    ax.set_title(f"Distribution of BSJs by Number of Detecting Tools\nin {dataset}")
+    ax.set_title(f"Distribution of BSJs by Number of Detecting Tools\nin {dataset} (Strand Unspecific)")
+    if check_starnd:
+        ax.set_title(f"Distribution of BSJs by Number of Detecting Tools\nin {dataset} (Strand Specific)")
     ax.set_xlabel("Unique BSJs")
     ax.set_ylabel("Confidence Level (# Tools)")
 
@@ -1253,20 +1314,20 @@ def plot_tool_counts_mirrored(base_dir, dataset, output_file):
     plt.close()
 
 
-def plot_tool_counts_intersecton_bed(base_dir, output_file):
+def plot_tool_counts_intersecton_bed(base_dir, output_file, check_strand=False):
     output_file = os.path.join(PLOT_OUT, output_file)
     base_dir = Path(base_dir)
     df_deep = build_bsj_union_of_intersection_files(base_dir /"DEEP"/"intersect_bed_pairs")
     df_nih = build_bsj_union_of_intersection_files(base_dir / "GSE138734"/"intersect_bed_pairs")
 
-    counts_deep = count_tools(df_deep, check_strand=False)
-    counts_nih = count_tools(df_nih, check_strand=False)
-
+    counts_deep = count_tools(df_deep, check_strand=check_strand)
+    counts_nih = count_tools(df_nih, check_strand=check_strand)
 
     # Align indices so both have 1–6
     all_idx = range(1, 7)
     counts_deep = counts_deep.reindex(all_idx, fill_value=0)
     counts_nih = counts_nih.reindex(all_idx, fill_value=0)
+
 
     fig, ax = plt.subplots(figsize=(9, 5))
 
@@ -1294,9 +1355,14 @@ def plot_tool_counts_intersecton_bed(base_dir, output_file):
 
     # Titles and labels
     plt.subplots_adjust(top=0.85)  # move title higher up
-    ax.set_title(
-        "Consensus of BSJs Detected in Both Poly(A) and Total RNA-seq"
-    )
+    if check_strand:
+        ax.set_title(
+            "Consensus of BSJs Detected in Both Poly(A) and Total RNA-seq\n(Strand Specific)"
+        )
+    else:
+        ax.set_title(
+            "Consensus of BSJs Detected in Both Poly(A) and Total RNA-seq\n(Strand Unspecific)"
+        )
     ax.set_xlabel("Unique BSJs")
     ax.set_ylabel("Confidence Level (# Tools)")
 
@@ -1436,6 +1502,39 @@ if __name__ == '__main__':
         base_dir=main_data_dir,
         output_file="tool_intersection_intersect.png"
     )
+    
+    plot_tool_counts_intersecton_bed(
+        base_dir=main_data_dir,
+        output_file="tool_intersection_intersect_stsp.png",
+        check_strand=True,
+    )
+
+    plot_tool_counts_mirrored(
+        base_dir=f"{main_data_dir}/GSE138734/merge_concatenated_beds",
+        dataset="NIH",
+        output_file="NIH_tool_intersection.png"
+    )
+    
+    plot_tool_counts_mirrored(
+        base_dir=f"{main_data_dir}/DEEP/merge_concatenated_beds",
+        dataset="DEEP",
+        output_file="DEEP_tool_intersection.png"
+    )
+    
+    plot_tool_counts_mirrored(
+        base_dir=f"{main_data_dir}/GSE138734/merge_concatenated_beds",
+        dataset="NIH",
+        output_file="NIH_tool_intersection_stsp.png",
+        check_starnd=True
+    )
+    
+    plot_tool_counts_mirrored(
+        base_dir=f"{main_data_dir}/DEEP/merge_concatenated_beds",
+        dataset="DEEP",
+        output_file="DEEP_tool_intersection_stsp.png",
+        check_starnd=True
+    )
+
 
 
     tools = ["circexplorer2", "circtools", "segemehl", "ciri", "find_circ", "circrna_finder"] 
@@ -1493,17 +1592,6 @@ if __name__ == '__main__':
     #     output_file="DEEP_total_upset.png"
     # )
     
-    # plot_tool_counts_mirrored(
-    #     base_dir=f"{main_data_dir}/GSE138734/merge_concatenated_beds",
-    #     dataset="NIH",
-    #     output_file="NIH_tool_intersection.png"
-    # )
-    
-    # plot_tool_counts_mirrored(
-    #     base_dir=f"{main_data_dir}/DEEP/merge_concatenated_beds",
-    #     dataset="DEEP",
-    #     output_file="DEEP_tool_intersection.png"
-    # )
     
 
     # compare_to_majority(f"{main_data_dir}/DEEP/merge_concatenated_beds", "DEEP", "DEEP_gt.png")
