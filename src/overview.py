@@ -11,6 +11,8 @@ import subprocess
 import shlex
 import sys
 
+from matplotlib.lines import Line2D
+
 TOL = 3 # wiggle room
 
 PLOT_OUT = sys.argv[1]
@@ -50,8 +52,24 @@ cb_palette = sns.color_palette("colorblind")
 
 # update your palette
 palette = {
-    "total": cb_palette[0],   # 1st color from seaborn's colorblind palette
-    "polya": cb_palette[1],       # keep your green
+    # "total": cb_palette[0],   # 1st color from seaborn's colorblind palette
+    # "polya": cb_palette[1],       
+    "total": "#CFD5E8",   # 1st color from seaborn's colorblind palette
+    "polya": "#D9E8E5",       
+    "red":"#C84D4C",
+    "deep": "#3F78C1",
+    "nih": "#D37538"
+
+}
+edge_colorpalette= {
+    # "total": cb_palette[0],   # 1st color from seaborn's colorblind palette
+    # "polya": cb_palette[1],       # keep your green
+    "total": "#324068",   # 1st color from seaborn's colorblind palette
+    "polya": "#465553",       # keep your green
+    "red":"#6B1519",
+    "deep": "#13367A",
+    "nih": "#72361D"
+
 }
 
 def run_jaccard_matrix(tools, data_dir, strict=""):
@@ -128,6 +146,44 @@ def run_jaccard_matrix(tools, data_dir, strict=""):
     deep_df_poly = deep_df_poly.rename(index=name_map, columns=name_map)
 
     return nih_df, deep_df, nih_df_poly, deep_df_poly, nih_df_total, deep_df_total
+
+
+def run_jaccard_matrix_of_inter(tools, data_dir, strict=""):
+    # Initialize empty DataFrames (rows=tool1, cols=tool2)
+    nih_df = pd.DataFrame(index=tools, columns=tools, dtype=float)
+    deep_df = pd.DataFrame(index=tools, columns=tools, dtype=float)
+    nih_deep_df = pd.DataFrame(index=tools, columns=tools, dtype=float)
+
+    # nih
+    for tool1 in tools:
+        for tool2 in tools:
+            cmd = f'bedtools jaccard {strict} -a {data_dir}/GSE138734/intersect_bed_pairs/{tool1}_filtered_blacklist.intersect.bed -b {data_dir}/GSE138734/intersect_bed_pairs/{tool2}_filtered_blacklist.intersect.bed'
+            proc = subprocess.run(cmd, shell=True, check=True, capture_output=True, text=True)
+            nih_res = proc.stdout.strip().split("\n")[-1].split("\t")
+            jaccard_val = float(nih_res[2])  # column 3 = jaccard
+            nih_df.loc[tool1, tool2] = jaccard_val
+
+            # DEEP run
+            cmd = f'bedtools jaccard {strict} -a {data_dir}/DEEP/intersect_bed_pairs/{tool1}_filtered_blacklist.intersect.bed -b {data_dir}/DEEP/intersect_bed_pairs/{tool2}_filtered_blacklist.intersect.bed'
+            proc = subprocess.run(cmd, shell=True, check=True, capture_output=True, text=True)
+            deep_res = proc.stdout.strip().split("\n")[-1].split("\t")
+            jaccard_val = float(deep_res[2])
+            deep_df.loc[tool1, tool2] = jaccard_val
+
+            cmd = f'bedtools jaccard {strict} -a {data_dir}/GSE138734/intersect_bed_pairs/{tool1}_filtered_blacklist.intersect.bed -b {data_dir}/DEEP/intersect_bed_pairs/{tool2}_filtered_blacklist.intersect.bed'
+            proc = subprocess.run(cmd, shell=True, check=True, capture_output=True, text=True)
+            nih_deep_res = proc.stdout.strip().split("\n")[-1].split("\t")
+            jaccard_val = float(nih_deep_res[2])  # column 3 = jaccard
+            nih_deep_df.loc[tool1, tool2] = jaccard_val
+    
+    name_map = NAME_MAP
+    # Apply the mapping to both index and columns
+    nih_df = nih_df.rename(index=name_map, columns=name_map)
+    deep_df = deep_df.rename(index=name_map, columns=name_map)
+    nih_deep_df= nih_deep_df.rename(index=name_map, columns=name_map)
+
+    return nih_df, deep_df, nih_deep_df
+
 
 
 def run_compare_matrix(tools, data_dir):
@@ -250,12 +306,12 @@ def plot_jaccard_heatmaps(nih_df, deep_df, name):
     axes[0].set_title(f"Jaccard Index (DEEP, {name})")
 
     name = name.replace(" ", "_")
-    if name == "polyA_vs_Total":
+    if name == "Poly(A)_vs_Total":
         axes[0].set_ylabel("Poly(A) BED")
         axes[0].set_xlabel("Total BED")
         axes[1].set_ylabel("Poly(A) BED")
         axes[1].set_xlabel("Total BED")
-    elif name == "polyA":
+    elif name == "Poly(A)":
         axes[0].set_ylabel("Poly(A) BED")
         axes[0].set_xlabel("Poly(A) BED")
         axes[1].set_ylabel("Poly(A) BED")
@@ -272,6 +328,145 @@ def plot_jaccard_heatmaps(nih_df, deep_df, name):
     plt.tight_layout()
     out = os.path.join(PLOT_OUT, f"{name}_jaccard_heat.png")
     plt.savefig(out, dpi = 300)
+
+
+def plot_jaccard_heatmap(df, name):
+    fig, ax = plt.subplots(figsize=(7, 6))
+
+    # NIH heatmap
+    sns.heatmap(
+        df.astype(float), 
+        ax=ax, 
+        cmap="viridis", 
+        annot=True, 
+        fmt=".3f", 
+        cbar=True,
+        vmin=0,
+        vmax=1
+
+    )
+    ax.set_title(
+        f"Pairwise Overlap of BSJs Shared Between \n Total and Poly(A) RNA-seq \n "
+        f"Across Tools ({name})"
+    )
+
+    name = name.replace(" ", "_")
+    if name == "GSE138734":
+        ax.set_ylabel("GSE138734 Intersection BED")
+        ax.set_xlabel("GSE138734 Intersection BED")
+    elif name == "DEEP":
+        ax.set_ylabel("DEEP Intersection BED")
+        ax.set_xlabel("DEEP Intersection BED")
+    else:
+        ax.set_ylabel("DEEP Intersection BED")
+        ax.set_xlabel("GSE138734 Intersection BED")
+
+    ax.set_yticklabels(ax.get_yticklabels(), rotation=0)
+
+    plt.tight_layout()
+    out = os.path.join(PLOT_OUT, f"{name}_jaccard_heat_intersection_bed.png")
+    plt.savefig(out, dpi = 300)
+
+from matplotlib.cm import ScalarMappable
+from matplotlib.colors import Normalize
+
+def plot_jaccard_colorbar(output_file):
+    fig, ax = plt.subplots(figsize=(0.5, 4))
+
+    norm = Normalize(vmin=0, vmax=1)
+    sm = ScalarMappable(norm=norm, cmap="viridis")
+    sm.set_array([])
+
+    cbar = fig.colorbar(
+        sm,
+        cax=ax
+    )
+
+    cbar.set_label(
+        "Jaccard Similarity",
+        fontsize=12
+    )
+
+    plt.savefig(
+        output_file,
+        dpi=300,
+        bbox_inches="tight"
+    )
+
+    plt.close(fig)
+
+
+def plot_jaccard_heatmaps_imp(df_deep, df_gse, output_file, title):
+    fig, axes = plt.subplots(
+        1, 2,
+        figsize=(12, 7),
+        gridspec_kw={"width_ratios": [1, 1]}
+    )
+
+    # ---------------------------------------------------------
+    # DEEP
+    # ---------------------------------------------------------
+    sns.heatmap(
+        df_deep.astype(float),
+        ax=axes[0],
+        cmap="viridis",
+        annot=True,
+        fmt=".3f",
+        cbar=False,
+        vmin=0,
+        vmax=1
+    )
+
+    # ---------------------------------------------------------
+    # GSE138734
+    # ---------------------------------------------------------
+    sns.heatmap(
+        df_gse.astype(float),
+        ax=axes[1],
+        cmap="viridis",
+        annot=True,
+        fmt=".3f",
+        cbar=False,
+        vmin=0,
+        vmax=1
+    )
+
+    # ---------------------------------------------------------
+    # Labels
+    # ---------------------------------------------------------
+    axes[0].set_title("DEEP", fontsize=14)
+    axes[0].set_xlabel("Tool")
+    axes[0].set_ylabel("Tool")
+    axes[0].set_yticklabels(
+        axes[0].get_yticklabels(),
+        rotation=0
+    )
+
+    axes[1].set_title("GSE138734", fontsize=14)
+    axes[1].set_xlabel("Tool")
+    axes[1].set_ylabel("Tool")
+    axes[1].set_yticklabels(
+        axes[1].get_yticklabels(),
+        rotation=0
+    )
+
+    # ---------------------------------------------------------
+    # Overall title
+    # ---------------------------------------------------------
+    fig.suptitle(
+        title,
+        fontsize=16
+    )
+
+    plt.tight_layout(rect=[0, 0, 1, 0.92])
+
+    plt.savefig(
+        output_file,
+        dpi=300,
+        bbox_inches="tight"
+    )
+
+    plt.close(fig)
 
 def plot_inter_heatmaps(nih_df, deep_df, name):
     fig, axes = plt.subplots(1, 2, figsize=(14, 6))
@@ -472,28 +667,72 @@ def plot_merged_all(data_dir = "../data_new"):
     fig, ax = plt.subplots(figsize=(4.5, 8))
     plt.subplots_adjust(top=0.85)  # move title higher up
 
+    # Custom x positions
+    x = np.arange(len(df_counts)) * 0.7
+
     for i, row in df_counts.iterrows():
-        ax.plot([i, i], [row["total"], row["polya"]], color="gray", lw=3, zorder=1)
+        xpos = x[i]
 
-        ax.scatter(i, row["total"], color=palette["total"], s=200, label="Total" if i == 0 else "", edgecolors="black", linewidths=2)
-        ax.scatter(i, row["polya"], color=palette["polya"], s=200, label="Poly(A)" if i == 0 else "", edgecolors="black", linewidths=2)
+        ax.plot(
+            [xpos, xpos],
+            [row["total"], row["polya"]],
+            color="black",
+            lw=3,
+            zorder=1
+        )
 
-        ax.text(i+0.05, row["total"], f"{row['total']}", va="center", ha="left", fontsize=11)
-        ax.text(i+0.05, row["polya"], f"{row['polya']}", va="center", ha="left", fontsize=11)
+        ax.scatter(
+            xpos, row["total"],
+            color=palette["total"],
+            s=200,
+            edgecolors=edge_colorpalette["total"],
+            linewidths=2,
+            marker="s"
+        )
 
-    ax.set_xticks(range(len(df_counts)))
+        ax.scatter(
+            xpos, row["polya"],
+            color=palette["polya"],
+            s=200,
+            edgecolors=edge_colorpalette["polya"],
+            linewidths=2,
+            marker="s"
+        )
+
+        ax.text(
+            xpos + 0.1,
+            row["total"],
+            f"{row['total']}",
+            va="center",
+            ha="left",
+            fontsize=11
+        )
+
+        ax.text(
+            xpos + 0.1,
+            row["polya"],
+            f"{row['polya']}",
+            va="center",
+            ha="left",
+            fontsize=11
+        )
+
+    ax.set_xticks(x)
     ax.set_xticklabels(df_counts["group"], ha="center")
+
+    # Control horizontal padding
+    ax.set_xlim(-0.4, x[-1] + 0.4)
 
     ax.yaxis.grid(True, linestyle="--", linewidth=1, color="lightgray")
     ax.set_axisbelow(True)
 
-    ax.set_ylabel("Amount")
-    ax.set_title("Unique BSJs per Dataset\n(Merged Across All Samples)")
+    ax.set_ylabel("Unique BSJs")
+    ax.set_title("Consensus of BSJs\nAcross All Tools and Samples")
     ax.set_ylim(0, max(df_counts[["total", "polya"]].max()) * 1.1)
 
 
     sns.despine()
-    ax.legend()
+    # ax.legend()
     plt.tight_layout()
 
     out = os.path.join(PLOT_OUT, "overview_1.png")
@@ -537,10 +776,10 @@ def plot_dataset(base_dir, output_file, dataset):
 
     for i, row in df_wide.iterrows():
         # gray connector line
-        ax.plot([row["total"], row["polya"]], [i, i], color="gray", lw=3, zorder=1)
+        ax.plot([row["total"], row["polya"]], [i, i], color="black", lw=3, zorder=1)
         # scatter points with palette colors
-        ax.scatter(row["total"], i, color=palette["total"], s=200, label="Total" if i == 0 else "", edgecolors="black", linewidths=2)
-        ax.scatter(row["polya"], i, color=palette["polya"], s=200, label="Poly(A)" if i == 0 else "", edgecolors="black", linewidths=2)
+        ax.scatter(row["total"], i, color=palette["total"], s=200, label="Total" if i == 0 else "", edgecolors=edge_colorpalette["total"], linewidths=2)
+        ax.scatter(row["polya"], i, color=palette["polya"], s=200, label="Poly(A)" if i == 0 else "", edgecolors=edge_colorpalette["polya"], linewidths=2)
 
         #ax.text(row["total"]-300, i+0.1, f"{row['total']}", va="center", ha="left", fontsize=12)
         #ax.text(row["polya"]+150, i+0.1, f"{row['polya']}", va="center", ha="right", fontsize=12)
@@ -553,8 +792,8 @@ def plot_dataset(base_dir, output_file, dataset):
     ax.xaxis.grid(True, linestyle="--", linewidth=1, color="lightgray")
     ax.set_axisbelow(True)
 
-    ax.set_xlabel("Amount")
-    ax.set_title(f"Unique BSJs per Tool in {dataset} \n (Merged Across all Samples)")
+    ax.set_xlabel("Unique BSJs")
+    ax.set_title(f"Unique BSJs per Tool in {dataset}\nAcross All Samples")
     ax.legend()
     sns.despine()
 
@@ -562,8 +801,197 @@ def plot_dataset(base_dir, output_file, dataset):
     plt.savefig(output_file, dpi=300)
     plt.close()
 
+
+def plot_dataset_intersection(base_dir, output_file, dataset):
+    merged_base_dir = Path(base_dir) / "merge_concatenated_beds"
+    output_file = os.path.join(PLOT_OUT, output_file)
+
+    counts = []
+    for condition in ["total", "polya"]:
+        files = (merged_base_dir / condition).glob("*.bed")
+        for f in files:
+            tool = f.name.split("_")[0]  # extract tool name (before first "_")
+            if tool == "find":
+                tool = "find_circ"
+            if tool == "circrna":
+                tool = "circrna_finder"
+            df = pd.read_csv(
+                f,
+                sep="\t",
+                header=None,
+                names=["chrom", "start", "end", "random", "scores", "stand"]
+            )
+            counts.append({"tool": tool, "condition": condition, "count": len(df)})
+
+    counts_interection = []
+    files = (Path(base_dir) / "intersect_bed_pairs").glob("*.bed")
+    for f in files:
+        tool = f.name.split("_")[0]  # extract tool name (before first "_")
+        if tool == "find":
+            tool = "find_circ"
+        if tool == "circrna":
+            tool = "circrna_finder"
+        df = pd.read_csv(
+            f,
+            sep="\t",
+            header=None,
+            names=["chrom", "start", "end", "random", "scores", "stand"]
+        )
+        counts_interection.append({"tool": tool, "count": len(df)})
+
+    df_counts = pd.DataFrame(counts)
+    df_counts_intersection = pd.DataFrame(counts_interection)
+
+    print(df_counts.head())
+    print(df_counts_intersection.head())
+    
+    name_map = NAME_MAP
+    df_counts['tool'] =  df_counts["tool"].replace(name_map)
+    df_counts_intersection['tool'] =  df_counts_intersection["tool"].replace(name_map)
+
+    # Pivot so each tool has total and polya side by side
+    df_wide = df_counts.pivot(index="tool", columns="condition", values="count").reset_index()
+
+    fig, ax = plt.subplots(figsize=(9, 5))
+    plt.subplots_adjust(top=0.85)  # move title higher up
+
+    for i, row in df_wide.iterrows():
+        # gray connector line
+        ax.plot([row["total"], df_counts_intersection.loc[df_counts_intersection["tool"] == row["tool"], "count"].iloc[0]], [i, i], color="black", lw=3, zorder=1)
+        # scatter points with palette colors
+        ax.scatter(row["total"], i, color=palette["total"], s=200, label="Total" if i == 0 else "", edgecolors=edge_colorpalette["total"], linewidths=2,  marker="s")
+        ax.scatter(row["polya"], i, color=palette["polya"], s=200, label="Poly(A)" if i == 0 else "", edgecolors=edge_colorpalette["polya"], linewidths=2,  marker="s")
+
+        intersection = df_counts_intersection.loc[df_counts_intersection["tool"] == row["tool"], "count"].iloc[0]
+        ax.scatter(intersection, i, color="#C84D4C", s=200, label="Intersection" if i == 0 else "", edgecolors="#6B1519", linewidths=2, marker="v")
+
+        ax.text(
+                row["total"], i + 0.2,
+                f"{row['total']}",
+                color="black",
+                ha="center",
+                va="bottom",
+                fontsize=10
+            )
+        ax.text(
+            row["polya"], i + 0.2,
+            f"{row['polya']}",
+            color="black",
+            ha="center",
+            va="bottom",
+            fontsize=10
+        )
+        ax.text(
+            intersection, i + 0.2,
+            f"{intersection}",
+            color="black",
+            ha="center",
+            va="bottom",
+            fontsize=10
+        )
+
+
+    # Formatting
+    dataset = "GSE138734" if dataset == "NIH" else dataset
+    ax.set_yticks(range(len(df_wide)))
+    ax.set_yticklabels(df_wide["tool"])
+
+    ax.xaxis.grid(True, linestyle="--", linewidth=1, color="lightgray")
+    ax.set_axisbelow(True)
+
+    ax.set_xlabel("Unique BSJs")
+    ax.set_title(f"Unique BSJs per Tool in {dataset}\nAcross All Samples")
+    ax.set_xscale("log")
+    # ax.legend()
+    sns.despine()
+
+    plt.tight_layout()
+    plt.savefig(output_file, dpi=300)
+    plt.close()
+
+    legend_handles = [
+        Line2D(
+            [0], [0],
+            marker="s",
+            color="none",
+            markerfacecolor=palette["total"],
+            markeredgecolor=edge_colorpalette["total"],
+            markeredgewidth=2,
+            markersize=10,
+            label="Total"
+        ),
+        Line2D(
+            [0], [0],
+            marker="s",
+            color="none",
+            markerfacecolor=palette["polya"],
+            markeredgecolor=edge_colorpalette["polya"],
+            markeredgewidth=2,
+            markersize=10,
+            label="Poly(A)"
+        ),
+        Line2D(
+            [0], [0],
+            marker="v",
+            color="none",
+            markerfacecolor="#C84D4C",
+            markeredgecolor="#6B1519",
+            markeredgewidth=2,
+            markersize=9,
+            label="Intersection (Total ∩ Poly(A))"
+        ),
+    ]
+
+    legend_fig = plt.figure(figsize=(5, 1.5))
+
+    legend_fig.legend(
+        handles=legend_handles,
+        loc="center",
+        ncol=3,
+        frameon=True,
+        facecolor="white",
+        edgecolor="black",
+        title="Legend",
+        title_fontsize=12,
+        fontsize=10,
+        framealpha=1
+    )
+
+    legend_output = output_file.replace(".png", "_legend.png")
+
+    legend_fig.savefig(
+        legend_output,
+        dpi=300,
+        bbox_inches="tight",
+        facecolor="white"
+    )
+
+    plt.close(legend_fig)
+
 def build_bsj_union(base_dir, condition="polya"):
     base_dir = Path(base_dir) / condition
+
+    dfs = []
+    for f in base_dir.glob("*.bed"):
+        tool = f.name.split("_")[0]
+        if tool == "find":
+            tool = "find_circ"
+        if tool == "circrna":
+            tool = "circrna_finder"
+        df = pd.read_csv(
+            f,
+            sep="\t",
+            header=None,
+            names=["chrom", "start", "end", "random", "scores", "strand"]
+        )
+        df = df[["chrom", "start", "end", "strand"]].copy()
+        df["tool"] = tool
+        dfs.append(df)
+
+    return pd.concat(dfs, ignore_index=True)
+
+def build_bsj_union_of_intersection_files(base_dir):
+    base_dir = Path(base_dir)
 
     dfs = []
     for f in base_dir.glob("*.bed"):
@@ -601,7 +1029,7 @@ def plot_tool_counts(base_dir, condition="polya", dataset="NIH", output_file="to
     sns.barplot(x=counts.index, y=counts.values, ax=ax, color="#66C2A5")
 
     ax.set_xlabel("Number of Tools Detecting BSJ")
-    ax.set_ylabel("Number of BSJs")
+    ax.set_ylabel("Number of Unique BSJs")
     ax.set_title(f"BSJ Detection by Tools in {dataset} ({condition})")
 
     for i, val in enumerate(counts.values):
@@ -779,8 +1207,8 @@ def plot_tool_counts_mirrored(base_dir, dataset, output_file):
     fig, ax = plt.subplots(figsize=(9, 5))
 
     # Draw bars (total goes negative just for plotting)
-    ax.barh(all_idx, -counts_total.values, color=palette["total"], label="Total", edgecolor="black", linewidth=1.5)
-    ax.barh(all_idx, counts_polya.values, color=palette["polya"], label="Poly(A)", edgecolor="black", linewidth=1.5)
+    ax.barh(all_idx, -counts_total.values, color=palette["total"], label="Total", edgecolor=edge_colorpalette["total"], linewidth=2)
+    ax.barh(all_idx, counts_polya.values, color=palette["polya"], label="Poly(A)", edgecolor=edge_colorpalette["polya"], linewidth=2)
 
     # Formatting
     ax.set_yticks(all_idx)
@@ -803,8 +1231,8 @@ def plot_tool_counts_mirrored(base_dir, dataset, output_file):
     # Titles and labels
     dataset = "GSE138734" if dataset == "NIH" else dataset
     plt.subplots_adjust(top=0.85)  # move title higher up
-    ax.set_title(f"Distribution of Unique BSJs by Number \n of Detecting Tools in {dataset}")
-    ax.set_xlabel("Amount")
+    ax.set_title(f"Distribution of BSJs by Number of Detecting Tools\nin {dataset}")
+    ax.set_xlabel("Unique BSJs")
     ax.set_ylabel("Confidence Level (# Tools)")
 
     ax.xaxis.grid(True, linestyle="--", linewidth=1, color="lightgray")
@@ -818,9 +1246,75 @@ def plot_tool_counts_mirrored(base_dir, dataset, output_file):
         if val > 0:
             ax.text(val, y, str(val), va="center", ha="left", color="black", rotation=-90)
 
-    ax.legend(loc="lower left")
     sns.despine()
 
+    plt.tight_layout()
+    plt.savefig(output_file, dpi=300)
+    plt.close()
+
+
+def plot_tool_counts_intersecton_bed(base_dir, output_file):
+    output_file = os.path.join(PLOT_OUT, output_file)
+    base_dir = Path(base_dir)
+    df_deep = build_bsj_union_of_intersection_files(base_dir /"DEEP"/"intersect_bed_pairs")
+    df_nih = build_bsj_union_of_intersection_files(base_dir / "GSE138734"/"intersect_bed_pairs")
+
+    counts_deep = count_tools(df_deep, check_strand=False)
+    counts_nih = count_tools(df_nih, check_strand=False)
+
+
+    # Align indices so both have 1–6
+    all_idx = range(1, 7)
+    counts_deep = counts_deep.reindex(all_idx, fill_value=0)
+    counts_nih = counts_nih.reindex(all_idx, fill_value=0)
+
+    fig, ax = plt.subplots(figsize=(9, 5))
+
+    # Draw bars (total goes negative just for plotting)
+    ax.barh(all_idx, -counts_deep.values, color=palette["deep"], label="DEEP", edgecolor=edge_colorpalette["deep"], linewidth=2)
+    ax.barh(all_idx, counts_nih.values, color=palette["nih"], label="GSE138734", edgecolor=edge_colorpalette["nih"], linewidth=2)
+
+    # Formatting
+    ax.set_yticks(all_idx)
+    ax.set_yticklabels([f"# {i}" for i in all_idx])
+    ax.invert_yaxis()  # so 1 tool is at top
+
+    # Symmetric x-axis with 0 in the middle
+    max_count = max(counts_deep.max(),counts_nih.max() )
+    ax.set_xlim(-counts_deep.max() * 1.1,  counts_nih.max()* 1.1)
+
+    # Custom x-ticks: show positive values both sides
+    # xticks = np.linspace(-max_count, counts_polya.max(), 5, dtype=int)
+    xticks = np.unique(np.concatenate([np.linspace(-counts_deep.max(), counts_nih.max(), 5, dtype=int), [0]]))
+    ax.set_xticks(xticks)
+    ax.set_xticklabels([abs(x) for x in xticks])
+
+    # Add vertical line at x=0
+    ax.axvline(0, color="black", linewidth=2)
+
+    # Titles and labels
+    plt.subplots_adjust(top=0.85)  # move title higher up
+    ax.set_title(
+        "Consensus of BSJs Detected in Both Poly(A) and Total RNA-seq"
+    )
+    ax.set_xlabel("Unique BSJs")
+    ax.set_ylabel("Confidence Level (# Tools)")
+
+    ax.xaxis.grid(True, linestyle="--", linewidth=1, color="lightgray")
+    ax.set_axisbelow(True)
+
+    # Add counts as labels (always positive)
+    for y, val in zip(all_idx, counts_deep.values):
+        if val > 0:
+            ax.text(-val, y, str(val), va="center", ha="right", color="black", rotation=90)
+    for y, val in zip(all_idx, counts_nih.values):
+        if val > 0:
+            ax.text(val, y, str(val), va="center", ha="left", color="black", rotation=-90)
+
+
+    sns.despine()
+
+    ax.legend()
     plt.tight_layout()
     plt.savefig(output_file, dpi=300)
     plt.close()
@@ -932,61 +1426,98 @@ if __name__ == '__main__':
     main_data_dir = "../data_new"
     plot_merged_all(data_dir=main_data_dir)
 
-    plot_dataset(f"{main_data_dir}/GSE138734/merge_concatenated_beds", "NIH_tools.png", "NIH")
-    plot_dataset(f"{main_data_dir}/DEEP/merge_concatenated_beds", "DEEP_tools.png", "DEEP")
+    # plot_dataset(f"{main_data_dir}/GSE138734/merge_concatenated_beds", "NIH_tools.png", "NIH")
+    # plot_dataset(f"{main_data_dir}/DEEP/merge_concatenated_beds", "DEEP_tools.png", "DEEP")
 
-    plot_upset(
-        base_dir=f"{main_data_dir}/GSE138734/merge_concatenated_beds",
-        condition="polya",
-        dataset="NIH",
-        output_file="NIH_polya_upset.png"
-    )
-    plot_upset(
-        base_dir=f"{main_data_dir}/GSE138734/merge_concatenated_beds",
-        condition="total",
-        dataset="NIH",
-        output_file="NIH_total_upset.png"
-    )
-    plot_upset(
-        base_dir=f"{main_data_dir}/DEEP/merge_concatenated_beds",
-        condition="polya",
-        dataset="DEEP",
-        output_file="DEEP_polya_upset.png"
-    )
-    plot_upset(
-        base_dir=f"{main_data_dir}/DEEP/merge_concatenated_beds",
-        condition="total",
-        dataset="DEEP",
-        output_file="DEEP_total_upset.png"
-    )
-    
-    plot_tool_counts_mirrored(
-        base_dir=f"{main_data_dir}/GSE138734/merge_concatenated_beds",
-        dataset="NIH",
-        output_file="NIH_tool_intersection.png"
-    )
-    
-    plot_tool_counts_mirrored(
-        base_dir=f"{main_data_dir}/DEEP/merge_concatenated_beds",
-        dataset="DEEP",
-        output_file="DEEP_tool_intersection.png"
+    plot_dataset_intersection(f"{main_data_dir}/GSE138734/", "GSE138734_tools_with_inter.png", "GSE138734")
+    plot_dataset_intersection(f"{main_data_dir}/DEEP/", "DEEP_tool_with_inters.png", "DEEP")
+
+    plot_tool_counts_intersecton_bed(
+        base_dir=main_data_dir,
+        output_file="tool_intersection_intersect.png"
     )
 
-    compare_to_majority(f"{main_data_dir}/DEEP/merge_concatenated_beds", "DEEP", "DEEP_gt.png")
-    compare_to_majority(f"{main_data_dir}/GSE138734/merge_concatenated_beds", "GSE138734", "NIH_gt.png")
 
     tools = ["circexplorer2", "circtools", "segemehl", "ciri", "find_circ", "circrna_finder"] 
+    # plotting heatmaps of intersection beds per data set
+    n, d, n_d =  run_jaccard_matrix_of_inter(tools, main_data_dir)
+    plot_jaccard_heatmaps_imp(
+        d,
+        n,
+        os.path.join(PLOT_OUT, "jaccard_heatmap_intersection_beds.png"),
+        title="Pairwise Overlap of BSJs Shared Between Total and Poly(A) RNA-seq\nAcross Tools",
+    )
+    plot_jaccard_colorbar(
+        os.path.join(PLOT_OUT, "jaccard_colorbar.png")
+    )
+
+
     n, d, n_p, d_p, n_t, d_t  =  run_jaccard_matrix(tools, main_data_dir)
-    plot_jaccard_heatmaps(n,d, "Poly(A) vs Total")
-    plot_jaccard_heatmaps(n_p,d_p, "Poly(A)")
-    plot_jaccard_heatmaps(n_t,d_t, "Total")
+    # plotting megred total beds
+    plot_jaccard_heatmaps_imp(
+        d_t,
+        n_t,
+        os.path.join(PLOT_OUT, "jaccard_heatmap_total_beds.png"),
+        title="Pairwise Overlap of BSJs in Total RNA-seq\nAcross Tools",
+    )
+    # plotting megred polya beds
+    plot_jaccard_heatmaps_imp(
+        d_p,
+        n_p,
+        os.path.join(PLOT_OUT, "jaccard_heatmap_polya_beds.png"),
+        title="Pairwise Overlap of BSJs in Poly(A) RNA-seq\nAcross Tools",
+    )
+
+    # plot_upset(
+    #     base_dir=f"{main_data_dir}/GSE138734/merge_concatenated_beds",
+    #     condition="polya",
+    #     dataset="NIH",
+    #     output_file="NIH_polya_upset.png"
+    # )
+    # plot_upset(
+    #     base_dir=f"{main_data_dir}/GSE138734/merge_concatenated_beds",
+    #     condition="total",
+    #     dataset="NIH",
+    #     output_file="NIH_total_upset.png"
+    # )
+    # plot_upset(
+    #     base_dir=f"{main_data_dir}/DEEP/merge_concatenated_beds",
+    #     condition="polya",
+    #     dataset="DEEP",
+    #     output_file="DEEP_polya_upset.png"
+    # )
+    # plot_upset(
+    #     base_dir=f"{main_data_dir}/DEEP/merge_concatenated_beds",
+    #     condition="total",
+    #     dataset="DEEP",
+    #     output_file="DEEP_total_upset.png"
+    # )
     
-    n, d, n_p, d_p, n_t, d_t  =  run_jaccard_matrix(tools, main_data_dir, "-s")
-    plot_jaccard_heatmaps(n,d, "Poly(A) vs Total Strict")
-    plot_jaccard_heatmaps(n_p,d_p, "Poly(A) Strict")
-    plot_jaccard_heatmaps(n_t,d_t, "Total Strict")
+    # plot_tool_counts_mirrored(
+    #     base_dir=f"{main_data_dir}/GSE138734/merge_concatenated_beds",
+    #     dataset="NIH",
+    #     output_file="NIH_tool_intersection.png"
+    # )
     
-    # n, d, n_p, d_p, n_t, d_t  =  run_compare_matrix(tools, main_data_dir)
-    # plot_comp_heatmaps(n,d, "Poly(A) vs Total")
-    # plot_comp_heatmaps(n_p,d_p, "Poly(A)")
-    # plot_comp_heatmaps(n_t,d_t, "Total")
+    # plot_tool_counts_mirrored(
+    #     base_dir=f"{main_data_dir}/DEEP/merge_concatenated_beds",
+    #     dataset="DEEP",
+    #     output_file="DEEP_tool_intersection.png"
+    # )
+    
+
+    # compare_to_majority(f"{main_data_dir}/DEEP/merge_concatenated_beds", "DEEP", "DEEP_gt.png")
+    # compare_to_majority(f"{main_data_dir}/GSE138734/merge_concatenated_beds", "GSE138734", "NIH_gt.png")
+
+    
+    # n, d, n_p, d_p, n_t, d_t  =  run_jaccard_matrix(tools, main_data_dir, "-s")
+    # plot_jaccard_heatmaps(n,d, "Poly(A) vs Total Strict")
+    # plot_jaccard_heatmaps(n_p,d_p, "Poly(A) Strict")
+    # plot_jaccard_heatmaps(n_t,d_t, "Total Strict")
+
+
+    
+    # # n, d, n_p, d_p, n_t, d_t  =  run_compare_matrix(tools, main_data_dir)
+    # # plot_comp_heatmaps(n,d, "Poly(A) vs Total")
+    # # plot_comp_heatmaps(n_p,d_p, "Poly(A)")
+    # # plot_comp_heatmaps(n_t,d_t, "Total")
