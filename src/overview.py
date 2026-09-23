@@ -13,7 +13,7 @@ import sys
 
 from matplotlib.lines import Line2D
 
-TOL = 3 # wiggle room
+TOL = 10 # wiggle room
 
 PLOT_OUT = sys.argv[1]
 os.makedirs(PLOT_OUT, exist_ok=True)
@@ -727,7 +727,7 @@ def plot_merged_all(data_dir = "../data_new"):
     ax.set_axisbelow(True)
 
     ax.set_ylabel("Unique BSJs")
-    ax.set_title("Consensus of BSJs\nAcross All Tools and Samples")
+    ax.set_title("Consensus of BSJs Across\nAll Tools and Samples\n(Strand Specific)")
     ax.set_ylim(0, max(df_counts[["total", "polya"]].max()) * 1.1)
 
 
@@ -842,9 +842,6 @@ def plot_dataset_intersection(base_dir, output_file, dataset):
     df_counts = pd.DataFrame(counts)
     df_counts_intersection = pd.DataFrame(counts_interection)
 
-    print(df_counts.head())
-    print(df_counts_intersection.head())
-    
     name_map = NAME_MAP
     df_counts['tool'] =  df_counts["tool"].replace(name_map)
     df_counts_intersection['tool'] =  df_counts_intersection["tool"].replace(name_map)
@@ -900,7 +897,7 @@ def plot_dataset_intersection(base_dir, output_file, dataset):
     ax.set_axisbelow(True)
 
     ax.set_xlabel("Unique BSJs")
-    ax.set_title(f"Unique BSJs per Tool in {dataset}\nAcross All Samples")
+    ax.set_title(f"Unique BSJs per Tool in {dataset} (Strand Specific)", pad=10)
     ax.set_xscale("log")
     # ax.legend()
     sns.despine()
@@ -1180,6 +1177,43 @@ def plot_upset(base_dir, condition, dataset, output_file, check_strand=True):
     plt.close()
 
     
+class UnionFind:
+    def __init__(self, n):
+        self.parent = list(range(n))
+
+    def find(self, x):
+        while self.parent[x] != x:
+            self.parent[x] = self.parent[self.parent[x]]
+            x = self.parent[x]
+        return x
+
+    def union(self, x, y):
+        rx, ry = self.find(x), self.find(y)
+        if rx != ry:
+            self.parent[ry] = rx
+
+
+def _cluster_positions(df: pd.DataFrame, tol: int) -> pd.Series:
+    """df: single (chrom[, strand]) group, sorted by start. Returns cluster id per row (original index)."""
+    df = df.reset_index(drop=False)  # keep original index as a column
+    n = len(df)
+    uf = UnionFind(n)
+
+    starts = df["start"].to_numpy()
+    ends = df["end"].to_numpy()
+
+    for i in range(n):
+        for j in range(i + 1, n):
+            if starts[j] - starts[i] > tol:
+                break
+            if abs(int(ends[j]) - int(ends[i])) <= tol:
+                uf.union(i, j)
+
+    local_cluster = [uf.find(i) for i in range(n)]
+    return pd.Series(local_cluster, index=df["index"])
+
+
+    
 def count_tools(df, check_strand=True):
     df = df.sort_values(["chrom", "start", "end"]).copy()
         
@@ -1243,6 +1277,85 @@ def count_tools(df, check_strand=True):
     return grouped["tool_count"].value_counts().sort_index()
 
 
+def _cluster_group(df: pd.DataFrame, tol: int) -> pd.DataFrame:
+    """df must contain a single (chrom, strand) group, sorted by start."""
+    df = df.reset_index(drop=True)
+    n = len(df)
+    uf = UnionFind(n)
+
+    starts = df["start"].to_numpy()
+    ends = df["end"].to_numpy()
+
+    for i in range(n):
+        for j in range(i + 1, n):
+            if starts[j] - starts[i] > tol:
+                break  # sorted by start, no later j can satisfy the tol either
+            if abs(int(ends[j]) - int(ends[i])) <= tol:
+                uf.union(i, j)
+
+    df["cluster"] = [uf.find(i) for i in range(n)]
+
+    merged = (
+        df.groupby("cluster")
+        .agg(chrom=("chrom", "first"), start=("start", "min"),
+             end=("end", "max"), strand=("strand", "first"))
+        .reset_index(drop=True)
+    )
+    return merged
+
+    
+def _cluster_and_count_tools(df: pd.DataFrame, tol: int, check_strand: bool, verbose: bool = False) -> pd.Series:
+    group_keys = ["chrom", "strand"] if check_strand else ["chrom"]
+    df = df.sort_values(group_keys + ["start", "end"])
+
+    cluster_labels = pd.Series(index=df.index, dtype=object)
+    global_offset = 0
+
+    for _, group in df.groupby(group_keys, sort=False):
+        group_sorted = group.sort_values("start")
+        n = len(group_sorted)
+        uf = UnionFind(n)
+
+        starts = group_sorted["start"].to_numpy()
+        ends = group_sorted["end"].to_numpy()
+
+        for i in range(n):
+            for j in range(i + 1, n):
+                if starts[j] - starts[i] > tol:
+                    break
+                if abs(int(ends[j]) - int(ends[i])) <= tol:
+                    uf.union(i, j)
+
+        local_cluster = [uf.find(i) for i in range(n)]
+        cluster_labels.loc[group_sorted.index] = [c + global_offset for c in local_cluster]
+        global_offset += n  # <-- fix: always advance past every possible raw label in this group
+
+    df = df.copy()
+    df["cluster"] = cluster_labels.values
+
+    tool_counts_per_cluster = df.groupby("cluster")["tool"].nunique()
+
+    if verbose:
+        valid_clusters = tool_counts_per_cluster[tool_counts_per_cluster >= 6].index
+
+        subset = df[df["cluster"].isin(valid_clusters)]
+
+        reps = (
+            subset.groupby("cluster")
+            .agg(
+                chrom=("chrom", "first"),
+                strand=("strand", "first") if check_strand else ("chrom", "first"),
+                start=("start", "min"),
+                end=("end", "max"),
+                tool_count=("tool", "nunique"),
+            )
+            .sort_values(["chrom", "start"])
+        )
+
+        print(reps.to_string())
+
+    return tool_counts_per_cluster.value_counts().sort_index()
+
 def plot_tool_counts_mirrored(base_dir, dataset, output_file, check_starnd=False):
     """
     Create a mirrored horizontal bar plot:
@@ -1252,10 +1365,17 @@ def plot_tool_counts_mirrored(base_dir, dataset, output_file, check_starnd=False
     output_file = os.path.join(PLOT_OUT, output_file)
     df_total = build_bsj_union(base_dir, condition="total")
     df_polya = build_bsj_union(base_dir, condition="polya")
-
-
-    counts_total = count_tools(df_total, check_strand=check_starnd)
-    counts_polya = count_tools(df_polya, check_strand=check_starnd)
+    # shape matches concat all
+    # print(main_data_dir)
+    # print(df_total.shape)
+    # print(df_polya.shape)
+    
+    print(base_dir)
+    print(check_starnd)
+    print("total")
+    counts_total = _cluster_and_count_tools(df_total, check_strand=check_starnd, tol=TOL)
+    print("polya")
+    counts_polya = _cluster_and_count_tools(df_polya, check_strand=check_starnd, tol=TOL, verbose=True)
 
 
     # Align indices so both have 1–6
@@ -1320,8 +1440,12 @@ def plot_tool_counts_intersecton_bed(base_dir, output_file, check_strand=False):
     df_deep = build_bsj_union_of_intersection_files(base_dir /"DEEP"/"intersect_bed_pairs")
     df_nih = build_bsj_union_of_intersection_files(base_dir / "GSE138734"/"intersect_bed_pairs")
 
-    counts_deep = count_tools(df_deep, check_strand=check_strand)
-    counts_nih = count_tools(df_nih, check_strand=check_strand)
+    print("INTERSECT")
+    print(check_strand)
+    print("DEEP")
+    counts_deep = _cluster_and_count_tools(df_deep, check_strand=check_strand, tol=TOL, verbose=True)
+    print("NIH")
+    counts_nih = _cluster_and_count_tools(df_nih, check_strand=check_strand, tol=TOL, verbose=True)
 
     # Align indices so both have 1–6
     all_idx = range(1, 7)
@@ -1385,6 +1509,541 @@ def plot_tool_counts_intersecton_bed(base_dir, output_file, check_strand=False):
     plt.savefig(output_file, dpi=300)
     plt.close()
 
+
+def plot_tool_counts_intersection_bed_stacked(base_dir, output_file, check_strand=False):
+    output_file = os.path.join(PLOT_OUT, output_file)
+    base_dir = Path(base_dir)
+    df_deep = build_bsj_union_of_intersection_files(base_dir / "DEEP" / "intersect_bed_pairs")
+    df_nih = build_bsj_union_of_intersection_files(base_dir / "GSE138734" / "intersect_bed_pairs")
+
+    all_idx = list(range(1, 7))
+
+    def per_tool_confidence_shares(df):
+        """
+        Returns a DataFrame indexed by confidence level (1-6),
+        columns = tool names, values = FRACTIONAL contribution
+        (1/conf per cluster the tool participates in), so that
+        summing across tools at a given confidence level reproduces
+        the true total BSJ count at that level.
+        """
+        group_keys = ["chrom", "strand"] if check_strand else ["chrom"]
+        df = df.sort_values(group_keys + ["start", "end"])
+
+        cluster_labels = pd.Series(index=df.index, dtype=object)
+        global_offset = 0
+
+        for _, group in df.groupby(group_keys, sort=False):
+            group_sorted = group.sort_values("start")
+            n = len(group_sorted)
+            uf = UnionFind(n)
+
+            starts = group_sorted["start"].to_numpy()
+            ends = group_sorted["end"].to_numpy()
+
+            for i in range(n):
+                for j in range(i + 1, n):
+                    if starts[j] - starts[i] > TOL:
+                        break
+                    if abs(int(ends[j]) - int(ends[i])) <= TOL:
+                        uf.union(i, j)
+
+            local_cluster = [uf.find(i) for i in range(n)]
+            cluster_labels.loc[group_sorted.index] = [c + global_offset for c in local_cluster]
+            global_offset += n
+
+        df = df.copy()
+        df["cluster"] = cluster_labels.values
+
+        cluster_tools = df.groupby("cluster")["tool"].unique()
+        cluster_conf = df.groupby("cluster")["tool"].nunique()
+
+        tools_all = sorted(df["tool"].unique())
+        counts = pd.DataFrame(0.0, index=all_idx, columns=tools_all)
+
+        for cluster_id, conf in cluster_conf.items():
+            share = 1.0 / conf  # each tool in this cluster gets an equal fractional share
+            for tool in cluster_tools[cluster_id]:
+                counts.loc[conf, tool] += share
+
+        return counts
+
+    counts_deep = per_tool_confidence_shares(df_deep)
+    counts_nih = per_tool_confidence_shares(df_nih)
+
+    tools_all = sorted(set(counts_deep.columns) | set(counts_nih.columns))
+    counts_deep = counts_deep.reindex(columns=tools_all, fill_value=0.0)
+    counts_nih = counts_nih.reindex(columns=tools_all, fill_value=0.0)
+
+    fig, ax = plt.subplots(figsize=(9, 5))
+
+    cmap = plt.get_cmap("tab10")
+    tool_colors = {tool: cmap(i % 10) for i, tool in enumerate(tools_all)}
+
+    left_deep = np.zeros(len(all_idx))
+    left_nih = np.zeros(len(all_idx))
+
+    for tool in tools_all:
+        vals_deep = counts_deep[tool].values
+        vals_nih = counts_nih[tool].values
+
+        ax.barh(all_idx, -vals_deep, left=-left_deep, color=tool_colors[tool],
+                edgecolor="black", linewidth=0.5, label=tool)
+        ax.barh(all_idx, vals_nih, left=left_nih, color=tool_colors[tool],
+                edgecolor="black", linewidth=0.5)
+
+        left_deep += vals_deep
+        left_nih += vals_nih
+
+    ax.set_yticks(all_idx)
+    ax.set_yticklabels([f"# {i}" for i in all_idx])
+    ax.invert_yaxis()
+
+    max_count = max(left_deep.max(), left_nih.max())
+    ax.set_xlim(-max_count * 1.1, max_count * 1.1)
+
+    xticks = np.unique(np.concatenate(
+        [np.linspace(-max_count, max_count, 5, dtype=int), [0]]
+    ))
+    ax.set_xticks(xticks)
+    ax.set_xticklabels([abs(x) for x in xticks])
+    ax.axvline(0, color="black", linewidth=2)
+
+    plt.subplots_adjust(top=0.85)
+    title_suffix = "(Strand Specific)" if check_strand else "(Strand Unspecific)"
+    ax.set_title(f"Tool Contribution to Consensus BSJs by Confidence Level\n{title_suffix}")
+    ax.set_xlabel("Unique BSJs")
+    ax.set_ylabel("Confidence Level (# Tools)")
+
+    ax.xaxis.grid(True, linestyle="--", linewidth=1, color="lightgray")
+    ax.set_axisbelow(True)
+
+    # Totals at bar ends (now these will exactly match the true BSJ counts per level)
+    for y, val in zip(all_idx, left_deep):
+        if val > 0:
+            ax.text(-val, y, str(int(round(val))), va="center", ha="right", color="black", rotation=90)
+    for y, val in zip(all_idx, left_nih):
+        if val > 0:
+            ax.text(val, y, str(int(round(val))), va="center", ha="left", color="black", rotation=-90)
+
+    sns.despine()
+    ax.legend(title="Tool", bbox_to_anchor=(1.02, 1), loc="upper left")
+    plt.tight_layout()
+    plt.savefig(output_file, dpi=300)
+    plt.close()
+
+    
+def plot_tool_counts_intersection_bed_stacked_1(
+    base_dir,
+    output_file,
+    check_strand=False
+):
+    output_file = os.path.join(PLOT_OUT, output_file)
+    base_dir = Path(base_dir)
+
+    df_deep = build_bsj_union_of_intersection_files(
+        base_dir / "DEEP" / "intersect_bed_pairs"
+    )
+    df_nih = build_bsj_union_of_intersection_files(
+        base_dir / "GSE138734" / "intersect_bed_pairs"
+    )
+
+    # ------------------------------------------------------------
+    # Calculate counts
+    # ------------------------------------------------------------
+
+    all_idx = list(range(1, 7))
+
+    def per_tool_confidence_shares(df):
+        """
+        Returns a DataFrame indexed by confidence level (1-6),
+        columns = tool names, values = fractional contribution.
+
+        For each BSJ cluster, a tool receives 1/confidence as its
+        fractional contribution.
+        """
+        group_keys = ["chrom", "strand"] if check_strand else ["chrom"]
+        df = df.sort_values(group_keys + ["start", "end"])
+
+        cluster_labels = pd.Series(index=df.index, dtype=object)
+        global_offset = 0
+
+        for _, group in df.groupby(group_keys, sort=False):
+            group_sorted = group.sort_values("start")
+            n = len(group_sorted)
+            uf = UnionFind(n)
+
+            starts = group_sorted["start"].to_numpy()
+            ends = group_sorted["end"].to_numpy()
+
+            for i in range(n):
+                for j in range(i + 1, n):
+                    if starts[j] - starts[i] > TOL:
+                        break
+
+                    if abs(int(ends[j]) - int(ends[i])) <= TOL:
+                        uf.union(i, j)
+
+            local_cluster = [uf.find(i) for i in range(n)]
+
+            cluster_labels.loc[group_sorted.index] = [
+                c + global_offset
+                for c in local_cluster
+            ]
+
+            global_offset += n
+
+        df = df.copy()
+        df["cluster"] = cluster_labels.values
+
+        cluster_tools = df.groupby("cluster")["tool"].unique()
+        cluster_conf = df.groupby("cluster")["tool"].nunique()
+
+        tools_all = sorted(df["tool"].unique())
+
+        counts = pd.DataFrame(
+            0.0,
+            index=all_idx,
+            columns=tools_all
+        )
+
+        for cluster_id, conf in cluster_conf.items():
+            share = 1.0 / conf
+
+            for tool in cluster_tools[cluster_id]:
+                counts.loc[conf, tool] += share
+
+        return counts
+
+    counts_deep = per_tool_confidence_shares(df_deep)
+    counts_nih = per_tool_confidence_shares(df_nih)
+
+    tools_all = sorted(
+        set(counts_deep.columns) |
+        set(counts_nih.columns)
+    )
+
+    counts_deep = counts_deep.reindex(
+        index=all_idx,
+        columns=tools_all,
+        fill_value=0.0
+    )
+
+    counts_nih = counts_nih.reindex(
+        index=all_idx,
+        columns=tools_all,
+        fill_value=0.0
+    )
+
+    # ------------------------------------------------------------
+    # Viridis palette
+    # ------------------------------------------------------------
+
+    viridis = sns.color_palette("Set2")
+
+
+
+    confidence_colors = {
+        conf: viridis[i]
+        for i, conf in enumerate(all_idx)
+    }
+
+    # ------------------------------------------------------------
+    # Helper for plotting stacked bars
+    # ------------------------------------------------------------
+
+    def make_stacked_plot(
+        confidence_levels,
+        output_path,
+        plot_title,
+        log=True
+    ):
+        fig, axes = plt.subplots(
+            1,
+            2,
+            figsize=(12, 6),
+            sharey=True
+        )
+
+        x = np.arange(len(tools_all))
+
+        for ax, counts, title in zip(
+            axes,
+            [counts_deep, counts_nih],
+            ["DEEP", "GSE138734"]
+        ):
+            bottom = np.zeros(len(tools_all))
+
+            for conf in confidence_levels:
+                values = counts.loc[
+                    conf,
+                    tools_all
+                ].values
+
+                ax.bar(
+                    x,
+                    values,
+                    bottom=bottom,
+                    color=confidence_colors[conf],
+                    edgecolor="black",
+                    linewidth=1.5
+                )
+
+                bottom += values
+
+            ax.set_title(title)
+
+            ax.set_xticks(x)
+            ax.set_xticklabels(
+                [NAME_MAP.get(tool, tool) for tool in tools_all],
+                rotation=45,
+                ha="right"
+            )
+
+            ax.set_xlabel("Tool")
+
+            ax.yaxis.grid(
+                True,
+                linestyle="--",
+                linewidth=1,
+                color="lightgray"
+            )
+
+            ax.set_axisbelow(True)
+
+        axes[0].set_ylabel("Amount of BSJs")
+
+        title_suffix = (
+            "(Strand Specific)"
+            if check_strand
+            else "(Strand Unspecific)"
+        )
+
+        fig.suptitle(
+            f"{plot_title}\n{title_suffix}",
+            y=1.02
+        )
+
+        sns.despine()
+
+        plt.tight_layout()
+
+        # Log scale
+        if log:
+            axes[0].set_yscale("log")
+
+        plt.savefig(
+            output_path,
+            bbox_inches="tight"
+        )
+
+        plt.close()
+
+    # ------------------------------------------------------------
+    # Main plot: confidence 2-6
+    # ------------------------------------------------------------
+
+    root, _ = os.path.splitext(output_file)
+
+    main_output = f"{root}.png"
+
+    make_stacked_plot(
+        confidence_levels=list(range(3, 7)),
+        output_path=main_output,
+        plot_title="Tool Contribution to Majority Vote Clusters of Consensus BSJs",
+        log=False,
+    )
+
+    # ------------------------------------------------------------
+    # Singleton plot: confidence 1
+    # ------------------------------------------------------------
+
+    singleton_output = f"{root}_singleton.png"
+
+    make_stacked_plot(
+        confidence_levels=[1,2],
+        output_path=singleton_output,
+        plot_title="Tool Contribution to Majority Vote Clusters"
+    )
+
+    # ------------------------------------------------------------
+    # Separate legend
+    # ------------------------------------------------------------
+
+    legend_output = f"{root}_legend.png"
+
+    fig, ax = plt.subplots(
+        figsize=(8, 1.2)
+    )
+
+    ax.axis("off")
+
+    handles = [
+        plt.Rectangle(
+            (0, 0),
+            1,
+            1,
+            facecolor=confidence_colors[conf],
+            edgecolor="black",
+            linewidth=1.5
+        )
+        for conf in all_idx
+    ]
+
+    labels = [
+        f"#{conf}"
+        for conf in all_idx
+    ]
+
+    ax.legend(
+        handles,
+        labels,
+        title="Confidence (# Tools)",
+        loc="center",
+        ncol=6,                  # wide rather than tall
+        frameon=True,
+        edgecolor="black",
+        handlelength=1.5,
+        columnspacing=1.5,
+        handletextpad=0.5
+    )
+
+    plt.tight_layout()
+
+    plt.savefig(
+        legend_output,
+        bbox_inches="tight"
+    )
+
+    plt.close()
+
+
+def plot_tool_counts_intersection_bed_stacked_split(base_dir, output_file, check_strand=False):
+    output_file = os.path.join(PLOT_OUT, output_file)
+    base_dir = Path(base_dir)
+    df_deep = build_bsj_union_of_intersection_files(base_dir / "DEEP" / "intersect_bed_pairs")
+    df_nih = build_bsj_union_of_intersection_files(base_dir / "GSE138734" / "intersect_bed_pairs")
+
+    all_idx = list(range(1, 7))
+
+    def per_tool_confidence_shares(df):
+        group_keys = ["chrom", "strand"] if check_strand else ["chrom"]
+        df = df.sort_values(group_keys + ["start", "end"])
+
+        cluster_labels = pd.Series(index=df.index, dtype=object)
+        global_offset = 0
+
+        for _, group in df.groupby(group_keys, sort=False):
+            group_sorted = group.sort_values("start")
+            n = len(group_sorted)
+            uf = UnionFind(n)
+
+            starts = group_sorted["start"].to_numpy()
+            ends = group_sorted["end"].to_numpy()
+
+            for i in range(n):
+                for j in range(i + 1, n):
+                    if starts[j] - starts[i] > TOL:
+                        break
+                    if abs(int(ends[j]) - int(ends[i])) <= TOL:
+                        uf.union(i, j)
+
+            local_cluster = [uf.find(i) for i in range(n)]
+            cluster_labels.loc[group_sorted.index] = [c + global_offset for c in local_cluster]
+            global_offset += n
+
+        df = df.copy()
+        df["cluster"] = cluster_labels.values
+
+        cluster_tools = df.groupby("cluster")["tool"].unique()
+        cluster_conf = df.groupby("cluster")["tool"].nunique()
+
+        tools_all = sorted(df["tool"].unique())
+        counts = pd.DataFrame(0.0, index=all_idx, columns=tools_all)
+
+        for cluster_id, conf in cluster_conf.items():
+            share = 1.0 / conf
+            for tool in cluster_tools[cluster_id]:
+                counts.loc[conf, tool] += share
+
+        return counts
+
+    counts_deep = per_tool_confidence_shares(df_deep)
+    counts_nih = per_tool_confidence_shares(df_nih)
+
+    tools_all = sorted(set(counts_deep.columns) | set(counts_nih.columns))
+    counts_deep = counts_deep.reindex(columns=tools_all, fill_value=0.0)
+    counts_nih = counts_nih.reindex(columns=tools_all, fill_value=0.0)
+
+    cmap = plt.get_cmap("tab10")
+    tool_colors = {tool: cmap(i % 10) for i, tool in enumerate(tools_all)}
+
+    # Split into two groups: high confidence (6-4) and low confidence (3-1)
+    idx_high = [6, 5, 4]
+    idx_low = [3, 2, 1]
+
+    fig, (ax_top, ax_bot) = plt.subplots(
+        2, 1, figsize=(9, 7),
+        gridspec_kw={"height_ratios": [3, 3]}
+    )
+
+    def draw_panel(ax, idx_subset):
+        left_deep = np.zeros(len(idx_subset))
+        left_nih = np.zeros(len(idx_subset))
+
+        for tool in tools_all:
+            vals_deep = counts_deep.loc[idx_subset, tool].values
+            vals_nih = counts_nih.loc[idx_subset, tool].values
+
+            ax.barh(idx_subset, -vals_deep, left=-left_deep, color=tool_colors[tool],
+                    edgecolor="black", linewidth=0.5, label=tool)
+            ax.barh(idx_subset, vals_nih, left=left_nih, color=tool_colors[tool],
+                    edgecolor="black", linewidth=0.5)
+
+            left_deep += vals_deep
+            left_nih += vals_nih
+
+        ax.set_yticks(idx_subset)
+        ax.set_yticklabels([f"# {i}" for i in idx_subset])
+        ax.invert_yaxis()
+
+        max_count = max(left_deep.max(), left_nih.max())
+        pad = max_count * 0.15 if max_count > 0 else 1
+        ax.set_xlim(-max_count - pad, max_count + pad)
+
+        xticks = np.unique(np.concatenate(
+            [np.linspace(-max_count, max_count, 5, dtype=int), [0]]
+        ))
+        ax.set_xticks(xticks)
+        ax.set_xticklabels([abs(x) for x in xticks])
+        ax.axvline(0, color="black", linewidth=2)
+
+        ax.xaxis.grid(True, linestyle="--", linewidth=1, color="lightgray")
+        ax.set_axisbelow(True)
+
+        for y, val in zip(idx_subset, left_deep):
+            if val > 0:
+                ax.text(-val, y, str(int(round(val))), va="center", ha="right", color="black", rotation=90)
+        for y, val in zip(idx_subset, left_nih):
+            if val > 0:
+                ax.text(val, y, str(int(round(val))), va="center", ha="left", color="black", rotation=-90)
+
+        sns.despine(ax=ax)
+
+    draw_panel(ax_top, idx_high)
+    draw_panel(ax_bot, idx_low)
+
+    title_suffix = "(Strand Specific)" if check_strand else "(Strand Unspecific)"
+    fig.suptitle(f"Tool Contribution to Consensus BSJs by Confidence Level\n{title_suffix}", y=0.98)
+
+    ax_bot.set_xlabel("Unique BSJs")
+    fig.text(0.04, 0.5, "Confidence Level (# Tools)", va="center", rotation="vertical")
+
+    handles, labels = ax_top.get_legend_handles_labels()
+    fig.legend(handles, labels, title="Tool", bbox_to_anchor=(1.15, 0.9), loc="upper left")
+
+    plt.tight_layout(rect=[0.05, 0, 0.88, 0.95])
+    plt.savefig(output_file, dpi=300, bbox_inches="tight")
+    plt.close()
 
 def annotate_tools(df, check_strand=True):
     df = df.sort_values(["chrom", "strand", "start", "end"]).copy()
@@ -1503,6 +2162,18 @@ if __name__ == '__main__':
         output_file="tool_intersection_intersect.png"
     )
     
+    plot_tool_counts_intersection_bed_stacked_1(
+        base_dir=main_data_dir,
+        check_strand=False,
+        output_file="tool_intersection_intersect_stacked_tan.png"
+    )
+    sys.exit(0)
+    # plot_tool_counts_intersection_bed_stacked_split(
+    #     base_dir=main_data_dir,
+    #     check_strand=False,
+    #     output_file="tool_intersection_intersect_stacked_split.png"
+    # )
+    
     plot_tool_counts_intersecton_bed(
         base_dir=main_data_dir,
         output_file="tool_intersection_intersect_stsp.png",
@@ -1544,7 +2215,7 @@ if __name__ == '__main__':
         d,
         n,
         os.path.join(PLOT_OUT, "jaccard_heatmap_intersection_beds.png"),
-        title="Pairwise Overlap of BSJs Shared Between Total and Poly(A) RNA-seq\nAcross Tools",
+        title="Pairwise Overlap of BSJs Shared Between Total and Poly(A) RNA-seq\nAcross Tools (Strand Unspecific)",
     )
     plot_jaccard_colorbar(
         os.path.join(PLOT_OUT, "jaccard_colorbar.png")
@@ -1557,14 +2228,14 @@ if __name__ == '__main__':
         d_t,
         n_t,
         os.path.join(PLOT_OUT, "jaccard_heatmap_total_beds.png"),
-        title="Pairwise Overlap of BSJs in Total RNA-seq\nAcross Tools",
+        title="Pairwise Overlap of BSJs in Total RNA-seq\nAcross Tools (Strand Unspecific)",
     )
     # plotting megred polya beds
     plot_jaccard_heatmaps_imp(
         d_p,
         n_p,
         os.path.join(PLOT_OUT, "jaccard_heatmap_polya_beds.png"),
-        title="Pairwise Overlap of BSJs in Poly(A) RNA-seq\nAcross Tools",
+        title="Pairwise Overlap of BSJs in Poly(A) RNA-seq\nAcross Tools (Strand Unspecific)",
     )
 
     # plot_upset(
