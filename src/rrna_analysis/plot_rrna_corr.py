@@ -13,7 +13,8 @@ import seaborn as sns
 
 MAIN_DATA_DIR = sys.argv[1]
 
-NAME_MAP = { 'segemehl': 'Segemehl',
+NAME_MAP = { 
+    'segemehl': 'Segemehl',
     'circtools': 'circtools',
     'ciri': 'CIRI',
     'circexplorer2': 'CIRCexplorer2',
@@ -146,15 +147,15 @@ def dumbell_plot(total, polya, output_file):
     for i, row in df.iterrows():
         y_pos = tool_to_y[row["Tool"]]
         if row["total_r"] < row["polya_r"]:
-            ax.text(row["total_r"], y_pos + 0.25, p_to_stars(row["total_p"]),
-                    va="center", ha="right", fontsize=8, fontweight="bold")
-            ax.text(row["polya_r"], y_pos + 0.25, p_to_stars(row["polya_p"]),
-                    va="center", ha="left", fontsize=8, fontweight="bold")
+            ax.text(row["total_r"]-0.1, y_pos, p_to_stars(row["total_p"]),
+                    va="center", ha="center", fontsize=8, fontweight="bold")
+            ax.text(row["polya_r"]+0.1, y_pos, p_to_stars(row["polya_p"]),
+                    va="center", ha="center", fontsize=8, fontweight="bold")
         else:
-            ax.text(row["total_r"], y_pos + 0.25, p_to_stars(row["total_p"]),
-                    va="center", ha="left", fontsize=8, fontweight="bold")
-            ax.text(row["polya_r"], y_pos + 0.25, p_to_stars(row["polya_p"]),
-                    va="center", ha="right", fontsize=8, fontweight="bold")
+            ax.text(row["total_r"]+0.1, y_pos, p_to_stars(row["total_p"]),
+                    va="center", ha="center", fontsize=8, fontweight="bold")
+            ax.text(row["polya_r"]-0.1, y_pos, p_to_stars(row["polya_p"]),
+                    va="center", ha="center", fontsize=8, fontweight="bold")
             
 
     legend_handles = [
@@ -165,8 +166,8 @@ def dumbell_plot(total, polya, output_file):
     ]
 
     ax.set_xlabel("Spearman Correlation", fontsize=15)
-    ax.set_title(f"{dataset_name}",
-                 fontsize=13, fontweight="bold")
+    ax.set_title(f"Impact of rRNA Reads on BSJ Detection \n in {dataset_name}",
+                 fontsize=13)
     ax.grid(axis="x", linestyle="--", alpha=0.7)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
@@ -185,9 +186,9 @@ def dumbell_plot(total, polya, output_file):
 
     legend_handles = [
         Line2D([0], [0], marker='s', color='w', label='Total',
-               markerfacecolor=total_color, markeredgecolor=edge_colorpalette["total"], markersize=15, markeredgewidth=2),
+               markerfacecolor=total_color, markeredgecolor=edge_colorpalette["total"], markersize=10, markeredgewidth=2),
         Line2D([0], [0], marker='s', color='w', label='Poly(A)',
-               markerfacecolor=polya_color, markeredgecolor=edge_colorpalette["polya"], markersize=15, markeredgewidth=2),
+               markerfacecolor=polya_color, markeredgecolor=edge_colorpalette["polya"], markersize=10, markeredgewidth=2),
         Line2D([0], [0], color='none', marker='*', markerfacecolor='black',
                markersize=15, label='Significance: * p<0.05 / ** p<0.01 / *** p<0.001')
     ]

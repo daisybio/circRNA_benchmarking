@@ -113,7 +113,7 @@ def parse_featurecount(featurecounts_file_path):
     return sample, num_rRNA_sp_reads.iloc[0]
 
 
-def compute_corr(bed_paths, origin, use_filer: bool=False):
+def compute_corr(bed_paths, origin, out, use_filer: bool=False):
     bsj_dict = defaultdict(dict)
     bsj_samples = set()
     tools = set()
@@ -153,7 +153,12 @@ def compute_corr(bed_paths, origin, use_filer: bool=False):
 
         # compute correlation and significance
         # r, p_value = pearsonr(X, Y)
-        r, p_value = spearmanr(X, Y)
+        # r, p_value = spearmanr(X, Y)
+
+        r, p_value, plot_path = plot_tool_correlation(
+            X, Y, tool, out, data_origin
+        )
+
         correlations[tool] = {"r": r, "p": p_value}
 
 
@@ -164,7 +169,7 @@ def rrna_analysis(total_bed_paths, data_origin, use_filer: bool=False):
     json_path = f"{data_origin}.rna_rrna_corr.json"
     os.makedirs(OUT_DIR, exist_ok=True)
     out = os.path.join(OUT_DIR, json_path)
-    corr_dict = compute_corr(total_bed_paths, data_origin, use_filer)
+    corr_dict = compute_corr(total_bed_paths, data_origin, OUT_DIR, use_filer)
     with open(out, "w") as f:
         json.dump(corr_dict, f, indent=4)
 
@@ -178,6 +183,71 @@ def read_bam_meta(path_to_meta, read_dict):
             sample = "_".join(line.split("\t")[0].split("/")[-1].split(".")[0].split("_")[0:2])
             amount = int(line.split("\t")[-1].strip("\n"))
             read_dict[sample] = amount
+
+            
+def plot_tool_correlation(X, Y, tool, out, data_origin):
+    X = np.asarray(X)
+    Y = np.asarray(Y)
+
+    # Remove invalid values
+    mask = np.isfinite(X) & np.isfinite(Y)
+    X = X[mask]
+    Y = Y[mask]
+
+    # Spearman correlation
+    r, p_value = spearmanr(X, Y)
+
+    plot_dir = os.path.join(out, "per_tool_plots", data_origin)
+    os.makedirs(plot_dir, exist_ok=True)
+
+    fig, ax = plt.subplots(figsize=(7, 6))
+
+    # Scatter
+    ax.scatter(
+        X,
+        Y,
+        alpha=0.7,
+        edgecolors="none",
+        label="Observations",
+    )
+
+    # Linear regression trend
+    if len(X) >= 2:
+        slope, intercept = np.polyfit(X, Y, 1)
+
+        x_line = np.linspace(X.min(), X.max(), 100)
+        y_line = slope * x_line + intercept
+
+        ax.plot(
+            x_line,
+            y_line,
+            linewidth=2,
+            label="Linear trend",
+        )
+
+    # Labels
+    ax.set_xlabel("X")
+    ax.set_ylabel("Y")
+    ax.set_title(
+        f"{tool}\n"
+        f"Spearman ρ = {r:.3f}, p = {p_value:.3g}"
+    )
+
+    ax.grid(True, alpha=0.2)
+    ax.legend()
+
+    fig.tight_layout()
+
+    # Save
+    output_path = os.path.join(plot_dir, f"{tool}.png")
+    fig.savefig(
+        output_path,
+        dpi=300,
+        bbox_inches="tight",
+    )
+    plt.close(fig)
+
+    return r, p_value, output_path
 
 
 if __name__ == "__main__":
