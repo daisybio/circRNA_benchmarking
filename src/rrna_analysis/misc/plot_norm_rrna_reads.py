@@ -3,6 +3,7 @@ import seaborn as sns
 import pandas as pd
 import os
 import sys
+import numpy as np
 
 from matplotlib.lines import Line2D
 
@@ -67,12 +68,22 @@ for key, rrna_count in RRNA_READS_AMOUNT.items():
     sample_id = parts[0]
     rna_type = parts[1].lower()   
     pct = (rrna_count / total_count) * 100
-    rows.append({"Sample": sample_id, "Type": rna_type, "Percent_rRNA": pct})
+    rows.append({"Sample": sample_id, "Type": rna_type, "Percent_rRNA": pct, "Total_Amount": total_count})
 
 df_pct = pd.DataFrame(rows)
 df_pct["Sample"] = df_pct["Sample"].astype(int)
 df_pct = df_pct.sort_values("Sample")
 df_pct["Sample"] = df_pct["Sample"].astype(str)
+DEEP_SAMPLE_MAP = { 
+    "1": "LiHe_Hf01",
+    "2": "LiHe_Hf02",
+    "3": "BlCM_Hf03",
+    "4": "BlCM_Hf04",
+    "5": "BlEM_Hf03",
+    "6": "BlEM_Hf04",
+    "7": "BlTN_Hf03",
+    "8": "BlTN_Hf04",
+}
 
 sns.set_theme(style="ticks", context="paper", palette="colorblind")
 sns.set_context(
@@ -90,6 +101,10 @@ sns.set_context(
 )
 plt.rcParams["figure.figsize"] = (8, 4.5)
 cb_palette = sns.color_palette("colorblind")
+
+if RRNA_DIR.split("/")[-1] == "DEEP":
+    df_pct['Sample'] =  df_pct["Sample"].replace(DEEP_SAMPLE_MAP)
+    print(df_pct)
 
 fig, ax = plt.subplots()
 sns.barplot(
@@ -112,6 +127,9 @@ for hue, container in zip(["total", "polya"], ax.containers):
         bar.set_edgecolor(edge_colorpalette[hue])
         bar.set_linewidth(2)
 
+
+if RRNA_DIR.split("/")[-1] == "DEEP":
+    ax.tick_params(axis="x", labelsize=10)
 
 ax.yaxis.grid(True, linestyle="--", linewidth=1, color="lightgray")
 sns.despine()
@@ -169,3 +187,120 @@ legend_fig.savefig(
 )
 
 plt.close(legend_fig)
+
+
+
+fig, ax = plt.subplots(figsize=(10, 3))
+
+order = ["total", "polya"]
+
+# Boxplot
+sns.boxplot(
+    data=df_pct,
+    x="Total_Amount",
+    y="Type",
+    order=order,
+    palette=palette,
+    ax=ax,
+    showfliers=False,
+    linewidth=2,
+)
+
+# Style each box with the corresponding edge color
+for i, hue in enumerate(order):
+    # Box
+    ax.patches[i].set_edgecolor(edge_colorpalette[hue])
+    ax.patches[i].set_linewidth(2)
+
+    # Whiskers, caps, median
+    # Each box has 6 associated Line2D objects:
+    # 2 whiskers + 2 caps + 1 median (+ potentially another line)
+    for line in ax.lines[i * 6:(i + 1) * 6]:
+        line.set_color(edge_colorpalette[hue])
+        line.set_linewidth(2)
+
+
+# Jitter individual samples
+for i, hue in enumerate(order):
+    sub = df_pct[df_pct["Type"] == hue].copy()
+
+    y_jitter = np.random.normal(i, 0.08, size=len(sub))
+
+    ax.scatter(
+        sub["Total_Amount"],
+        y_jitter,
+        s=35,
+        facecolor="black",
+        edgecolor="black",
+        linewidth=1,
+        zorder=3,
+    )
+
+    # Calculate boxplot whisker limits
+    q1 = sub["Total_Amount"].quantile(0.25)
+    q3 = sub["Total_Amount"].quantile(0.75)
+    iqr = q3 - q1
+
+    lower_whisker = q1 - 1.5 * iqr
+    upper_whisker = q3 + 1.5 * iqr
+
+    # Only label outliers
+    outliers = (
+        (sub["Total_Amount"] < lower_whisker) |
+        (sub["Total_Amount"] > upper_whisker)
+    )
+
+    i=0
+    for x, y, sample in zip(
+        sub.loc[outliers, "Total_Amount"],
+        y_jitter[outliers],
+        sub.loc[outliers, "Sample"],
+    ):
+        if i % 2 == 0:
+            ax.text(
+                x,
+                y +0.08,
+                str(sample),
+                fontsize=10,
+                ha="center",
+                va="top",
+            )
+        else:
+            ax.text(
+                x,
+                y - 0.08,
+                str(sample),
+                fontsize=10,
+                ha="center",
+                va="bottom",
+            )
+        i+=1
+
+
+# Use display labels
+ax.set_yticks(range(len(order)))
+ax.set_yticklabels(["Total", "Poly(A)"])
+
+ax.set_xlabel("Primary Reads")
+ax.set_ylabel("")
+
+ax.xaxis.grid(
+    True,
+    linestyle="--",
+    linewidth=1,
+    color="lightgray"
+)
+
+sns.despine()
+
+ax.set_title(f"Total Read Volume in {dataset_name} per Sample", fontsize=24)
+
+plt.tight_layout()
+
+plt.savefig(
+    os.path.join(RRNA_DIR, "read_vol.png"),
+    dpi=300,
+    bbox_inches="tight"
+)
+
+plt.close()
