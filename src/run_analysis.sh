@@ -2,7 +2,7 @@
 
 PREFIX_GSE138734="/nfs/data3/CIRCEST/runs/test_new_benchmarking/tidy_benchmarking/data_new/GSE138734/"
 PREFIX_DEEP="/nfs/data3/CIRCEST/runs/test_new_benchmarking/tidy_benchmarking/data_new/DEEP/"
-PLOT_OUT="/nfs/data3/CIRCEST/runs/test_new_benchmarking/tidy_benchmarking/results_new_1/overview"
+PLOT_OUT="/nfs/data3/CIRCEST/runs/test_new_benchmarking/tidy_benchmarking/results/overview"
 RRNA_GTF="/nfs/data3/CIRCEST/runs/test_new_benchmarking/tidy_benchmarking/data/rrna_gtf/ensembl_rRNA.gtf"
 DATA_DIR="/nfs/data3/CIRCEST/runs/test_new_benchmarking/tidy_benchmarking/data_new"
 
@@ -21,7 +21,7 @@ echo "Merging and intersecting BEDs"
 
 # 3. BED Analysis
 echo "Running BED analysis"
-python3 ./overview.py $PLOT_OUT $DATA_DIR
+#python3 ./overview.py $PLOT_OUT $DATA_DIR
 
 
 # 4. RRNA Corr Analysis
@@ -51,33 +51,35 @@ echo "Counting rrna spanning reads..."
 # python3 ./util/count_rrna_reads.py $PREFIX_GSE138734 $RRNA_GTF
 
 echo "Running rRNA analysis"
-# python3 ./rrna_analysis/rrna_corr.py $PREFIX_GSE138734  ../results_new_1/rrna_analysis/GSE138734
-# python3 ./rrna_analysis/rrna_corr.py $PREFIX_DEEP ../results_new_1/rrna_analysis/DEEP
+# python3 ./rrna_analysis/rrna_corr.py $PREFIX_GSE138734  ../results/rrna_analysis/GSE138734
+# python3 ./rrna_analysis/rrna_corr.py $PREFIX_DEEP ../results/rrna_analysis/DEEP
 
 
 echo "Plotting correlation dumbbell plot"
-# python3 ./rrna_analysis/plot_rrna_corr.py ../results_new_1/rrna_analysis/DEEP
-# python3 ./rrna_analysis/plot_rrna_corr.py ../results_new_1/rrna_analysis/GSE138734
+#python3 ./rrna_analysis/plot_rrna_corr.py ../results/rrna_analysis/DEEP
+#python3 ./rrna_analysis/plot_rrna_corr.py ../results/rrna_analysis/GSE138734
 
 
-echo "Running strict rRNA analysis"
-# python3 ./rrna_analysis/rrna_corr.py $PREFIX_GSE138734  ../results_new_1/rrna_analysis_strict/GSE138734 strict
-# python3 ./rrna_analysis/rrna_corr.py $PREFIX_DEEP ../results_new_1/rrna_analysis_strict/DEEP strict
-
-
-echo "Plotting correlation dumbbell plot for strict analysis"
-# python3 ./rrna_analysis/plot_rrna_corr.py ../results_new_1/rrna_analysis_strict/DEEP
-# python3 ./rrna_analysis/plot_rrna_corr.py ../results_new_1/rrna_analysis_strict/GSE138734
 
 
 echo "Plotting BSJ sum distribution"
-# python3 ./rrna_analysis/misc/plot_bsj_sum.py ../results_new_1/rrna_analysis/GSE138734
-# python3 ./rrna_analysis/misc/plot_bsj_sum.py ../results_new_1/rrna_analysis/DEEP
+python3 ./rrna_analysis/misc/plot_bsj_sum.py ../results/rrna_analysis/DEEP ../results/rrna_analysis/GSE138734 ../results/rrna_analysis/
  
  
 echo "Plotting rRNA %"
-# python3 ./rrna_analysis/misc/plot_norm_rrna_reads.py $PREFIX_DEEP ../results_new_1/rrna_analysis/DEEP 
-# python3 ./rrna_analysis/misc/plot_norm_rrna_reads.py $PREFIX_GSE138734 ../results_new_1/rrna_analysis/GSE138734
+# python3 ./rrna_analysis/misc/plot_norm_rrna_reads.py $PREFIX_DEEP ../results/rrna_analysis/DEEP 
+# python3 ./rrna_analysis/misc/plot_norm_rrna_reads.py $PREFIX_GSE138734 ../results/rrna_analysis/GSE138734
 
+
+
+
+#echo "Running strict rRNA analysis"
+#python3 ./rrna_analysis/rrna_corr.py $PREFIX_GSE138734  ../results/rrna_analysis_strict/GSE138734 strict
+#python3 ./rrna_analysis/rrna_corr.py $PREFIX_DEEP ../results/rrna_analysis_strict/DEEP strict
+
+
+#echo "Plotting correlation dumbbell plot for strict analysis"
+#python3 ./rrna_analysis/plot_rrna_corr.py ../results/rrna_analysis_strict/DEEP
+#python3 ./rrna_analysis/plot_rrna_corr.py ../results/rrna_analysis_strict/GSE138734
 
 echo "DONE"
